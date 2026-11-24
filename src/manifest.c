@@ -1,0 +1,649 @@
+#include "manifest.h"
+
+#include "stb_ds.h"
+#include "yyjson.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+/* Generous sanity cap for manifest file/stdin reads (256 MiB). */
+#define PM_MANIFEST_MAX_BYTES ((size_t)256u * 1024u * 1024u)
+#define PM_MANIFEST_IO_CHUNK  ((size_t)16384u)
+
+typedef struct {
+    char *key;
+    uint8_t value;
+} pm_manifest_keyset_t;
+
+static inline bool pm_is_ascii_ctrl(uint8_t c) {
+    return c < 0x20u || c == 0x7Fu;
+}
+
+static inline bool pm_is_ascii_digit(uint8_t c) {
+    return c >= (uint8_t)'0' && c <= (uint8_t)'9';
+}
+
+static bool pm_has_dotdot_segment(const uint8_t *s, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        size_t seg_start = i;
+        while (i < len && s[i] != (uint8_t)'/') {
+            i++;
+        }
+        size_t seg_len = i - seg_start;
+        if (seg_len == 2 && s[seg_start] == (uint8_t)'.' && s[seg_start + 1] == (uint8_t)'.') {
+            return true;
+        }
+        if (i < len) {
+            i++; /* skip '/' */
+        }
+    }
+    return false;
+}
+
+static bool pm_contains_scheme_sep(const uint8_t *s, size_t len) {
+    if (len < 3) {
+        return false;
+    }
+    for (size_t i = 0; i + 2 < len; i++) {
+        if (s[i] == (uint8_t)':' && s[i + 1] == (uint8_t)'/' && s[i + 2] == (uint8_t)'/') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool pm_validate_external_source_key(pm_slice_t key, pm_err_t *err) {
+    /* Caller verified prefix "https://" (8 bytes). */
+    const size_t auth_start = 8;
+    size_t auth_end = auth_start;
+    while (auth_end < key.len &&
+           key.ptr[auth_end] != (uint8_t)'/' &&
+           key.ptr[auth_end] != (uint8_t)'?' &&
+           key.ptr[auth_end] != (uint8_t)'#') {
+        auth_end++;
+    }
+
+    size_t auth_len = auth_end - auth_start;
+    if (auth_len == 0) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid external manifest source key: missing host");
+        return false;
+    }
+
+    const uint8_t *auth = key.ptr + auth_start;
+    for (size_t i = 0; i < auth_len; i++) {
+        uint8_t c = auth[i];
+        if (c <= 0x20u || c == 0x7Fu) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: authority contains whitespace or control byte");
+            return false;
+        }
+        if (c == (uint8_t)'\\') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: authority contains backslash");
+            return false;
+        }
+        if (c == (uint8_t)'@') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: userinfo '@' is not permitted");
+            return false;
+        }
+    }
+
+    /* Validate non-empty host (and optional :port) inside authority. */
+    if (auth[0] == (uint8_t)'[') {
+        size_t close = 1;
+        while (close < auth_len && auth[close] != (uint8_t)']') {
+            close++;
+        }
+        if (close >= auth_len || close <= 1) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: malformed bracketed host");
+            return false;
+        }
+        if (close + 1 < auth_len) {
+            if (auth[close + 1] != (uint8_t)':' || close + 2 >= auth_len) {
+                pm_err_set(err, PM_ERR_MANIFEST,
+                           "invalid external manifest source key: malformed port");
+                return false;
+            }
+            for (size_t i = close + 2; i < auth_len; i++) {
+                if (!pm_is_ascii_digit(auth[i])) {
+                    pm_err_set(err, PM_ERR_MANIFEST,
+                               "invalid external manifest source key: non-numeric port");
+                    return false;
+                }
+            }
+        }
+    } else {
+        size_t colon = auth_len;
+        for (size_t i = 0; i < auth_len; i++) {
+            if (auth[i] == (uint8_t)':') {
+                colon = i;
+                break;
+            }
+        }
+        if (colon == 0) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: empty host before port");
+            return false;
+        }
+        if (colon < auth_len) {
+            if (colon + 1 >= auth_len) {
+                pm_err_set(err, PM_ERR_MANIFEST,
+                           "invalid external manifest source key: empty port");
+                return false;
+            }
+            for (size_t i = colon + 1; i < auth_len; i++) {
+                if (!pm_is_ascii_digit(auth[i])) {
+                    pm_err_set(err, PM_ERR_MANIFEST,
+                               "invalid external manifest source key: non-numeric port");
+                    return false;
+                }
+            }
+        }
+    }
+
+    /* Check remainder of external URL for ASCII control characters. */
+    for (size_t i = auth_end; i < key.len; i++) {
+        if (pm_is_ascii_ctrl(key.ptr[i])) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid external manifest source key: contains ASCII control byte");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool pm_validate_local_source_key(pm_slice_t key, pm_err_t *err) {
+    /* Caller verified key.len >= 1 && key.ptr[0] == '/'. */
+    if (key.len < 2) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid local manifest source key: bare '/' is not allowed");
+        return false;
+    }
+    if (key.ptr[1] == (uint8_t)'/') {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid local manifest source key: leading '//' is not allowed");
+        return false;
+    }
+
+    for (size_t i = 0; i < key.len; i++) {
+        uint8_t c = key.ptr[i];
+        if (pm_is_ascii_ctrl(c)) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid local manifest source key: contains ASCII control byte");
+            return false;
+        }
+        if (c == (uint8_t)'\\') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid local manifest source key: backslash is not allowed");
+            return false;
+        }
+        if (c == (uint8_t)'?') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid local manifest source key: query '?' is not allowed");
+            return false;
+        }
+        if (c == (uint8_t)'#') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid local manifest source key: fragment '#' is not allowed");
+            return false;
+        }
+    }
+
+    if (pm_has_dotdot_segment(key.ptr, key.len)) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid local manifest source key: '..' path segment is not allowed");
+        return false;
+    }
+
+    return true;
+}
+
+static bool pm_validate_source_key(pm_slice_t key, bool *is_external, pm_err_t *err) {
+    if (key.ptr == NULL || key.len == 0) {
+        pm_err_set(err, PM_ERR_MANIFEST, "manifest source key must not be empty");
+        return false;
+    }
+
+    if (key.ptr[0] == (uint8_t)'/') {
+        *is_external = false;
+        return pm_validate_local_source_key(key, err);
+    }
+
+    static const uint8_t https_prefix[] = "https://";
+    if (pm_slice_starts_with(key, pm_slice_from_bytes(https_prefix, sizeof(https_prefix) - 1))) {
+        *is_external = true;
+        return pm_validate_external_source_key(key, err);
+    }
+
+    pm_err_set(err, PM_ERR_MANIFEST,
+               "invalid manifest source key: must start with '/' or 'https://'");
+    return false;
+}
+
+static bool pm_validate_revved_path(pm_slice_t val, pm_err_t *err) {
+    if (val.ptr == NULL || val.len == 0) {
+        pm_err_set(err, PM_ERR_MANIFEST, "manifest revved value must not be empty");
+        return false;
+    }
+
+    if (val.len == 1 && (val.ptr[0] == (uint8_t)'/' || val.ptr[0] == (uint8_t)'.')) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest revved value: bare '/' or '.' is not allowed");
+        return false;
+    }
+    if (val.len == 2 && val.ptr[0] == (uint8_t)'.' && val.ptr[1] == (uint8_t)'/') {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest revved value: bare './' is not allowed");
+        return false;
+    }
+    if (val.len >= 2 && val.ptr[0] == (uint8_t)'/' && val.ptr[1] == (uint8_t)'/') {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest revved value: scheme-relative '//' is not allowed");
+        return false;
+    }
+
+    if (pm_contains_scheme_sep(val.ptr, val.len)) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest revved value: scheme/origin '://' is not allowed");
+        return false;
+    }
+
+    for (size_t i = 0; i < val.len; i++) {
+        uint8_t c = val.ptr[i];
+        if (pm_is_ascii_ctrl(c)) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid manifest revved value: contains ASCII control byte");
+            return false;
+        }
+        if (c == (uint8_t)'\\') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid manifest revved value: backslash is not allowed");
+            return false;
+        }
+        if (c == (uint8_t)'?') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid manifest revved value: query '?' is not allowed");
+            return false;
+        }
+        if (c == (uint8_t)'#') {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "invalid manifest revved value: fragment '#' is not allowed");
+            return false;
+        }
+    }
+
+    if (pm_has_dotdot_segment(val.ptr, val.len)) {
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest revved value: '..' path segment is not allowed");
+        return false;
+    }
+
+    return true;
+}
+
+pm_status_t pm_manifest_parse(pm_slice_t json_bytes,
+                              pm_arena_t *arena,
+                              pm_manifest_t *out,
+                              pm_err_t *err) {
+    pm_err_clear(err);
+
+    if (arena == NULL || out == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "manifest parse arguments must not be NULL");
+        return PM_ERR_INTERNAL;
+    }
+
+    out->entries = NULL;
+    out->count = 0;
+
+    if (json_bytes.ptr == NULL || json_bytes.len == 0) {
+        pm_err_set(err, PM_ERR_MANIFEST, "manifest JSON input is empty");
+        return PM_ERR_MANIFEST;
+    }
+
+    yyjson_read_err jerr;
+    memset(&jerr, 0, sizeof(jerr));
+    /*
+     * YYJSON_READ_NOFLAG enforces strict RFC 8259 JSON, rejects trailing
+     * tokens, validates UTF-8 strictly, and never mutates the caller buffer.
+     */
+    yyjson_doc *doc = yyjson_read_opts((char *)(uintptr_t)json_bytes.ptr,
+                                       json_bytes.len,
+                                       YYJSON_READ_NOFLAG,
+                                       NULL,
+                                       &jerr);
+    if (doc == NULL) {
+        if (jerr.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION) {
+            pm_err_set(err, PM_ERR_NOMEM, "out of memory parsing manifest JSON");
+            return PM_ERR_NOMEM;
+        }
+        pm_err_set(err, PM_ERR_MANIFEST,
+                   "invalid manifest JSON at byte %zu: %s",
+                   jerr.pos,
+                   (jerr.msg != NULL) ? jerr.msg : "parse error");
+        return PM_ERR_MANIFEST;
+    }
+
+    pm_status_t status = PM_OK;
+    pm_manifest_keyset_t *seen = NULL;
+
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    if (root == NULL || !yyjson_is_obj(root)) {
+        pm_err_set(err, PM_ERR_MANIFEST, "manifest root must be a JSON object");
+        status = PM_ERR_MANIFEST;
+        goto cleanup;
+    }
+
+    size_t count = yyjson_obj_size(root);
+    if (count == 0) {
+        out->entries = NULL;
+        out->count = 0;
+        status = PM_OK;
+        goto cleanup;
+    }
+
+    pm_manifest_entry_t *entries = pm_arena_calloc(arena, count, sizeof(pm_manifest_entry_t));
+    if (entries == NULL) {
+        pm_err_set(err, PM_ERR_NOMEM, "out of memory allocating manifest entries");
+        status = PM_ERR_NOMEM;
+        goto cleanup;
+    }
+
+    yyjson_obj_iter iter;
+    yyjson_obj_iter_init(root, &iter);
+    yyjson_val *key = NULL;
+    size_t idx = 0;
+
+    while ((key = yyjson_obj_iter_next(&iter)) != NULL) {
+        yyjson_val *val = yyjson_obj_iter_get_val(key);
+        if (!yyjson_is_str(key)) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: key must be a JSON string", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+        if (val == NULL || !yyjson_is_str(val)) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: value must be a JSON string", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+
+        const char *key_ptr = yyjson_get_str(key);
+        size_t key_len = yyjson_get_len(key);
+        const char *val_ptr = yyjson_get_str(val);
+        size_t val_len = yyjson_get_len(val);
+
+        if (key_ptr == NULL || val_ptr == NULL) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: missing string buffer", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+
+        if (memchr(key_ptr, '\0', key_len) != NULL) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: source key contains embedded NUL byte", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+        if (memchr(val_ptr, '\0', val_len) != NULL) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: revved value contains embedded NUL byte", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+
+        /* Duplicate key check (safe with C strings after embedded-NUL check). */
+        if (shgetp_null(seen, (char *)(uintptr_t)key_ptr) != NULL) {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "manifest entry %zu: duplicate source key", idx);
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+
+        pm_slice_t key_slice = pm_slice_from_bytes(key_ptr, key_len);
+        pm_slice_t val_slice = pm_slice_from_bytes(val_ptr, val_len);
+
+        bool is_external = false;
+        if (!pm_validate_source_key(key_slice, &is_external, err)) {
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+        if (!pm_validate_revved_path(val_slice, err)) {
+            status = PM_ERR_MANIFEST;
+            goto cleanup;
+        }
+
+        char *arena_key = pm_arena_strndup(arena, key_slice);
+        char *arena_val = pm_arena_strndup(arena, val_slice);
+        if (arena_key == NULL || arena_val == NULL) {
+            pm_err_set(err, PM_ERR_NOMEM, "out of memory copying manifest entry");
+            status = PM_ERR_NOMEM;
+            goto cleanup;
+        }
+
+        shput(seen, arena_key, (uint8_t)1u);
+
+        entries[idx].source_key = pm_slice_from_bytes(arena_key, key_len);
+        entries[idx].revved_path = pm_slice_from_bytes(arena_val, val_len);
+        entries[idx].target_url = pm_slice_from_bytes(NULL, 0);
+        entries[idx].is_external = is_external;
+        idx++;
+    }
+
+    out->entries = entries;
+    out->count = idx;
+    status = PM_OK;
+
+cleanup:
+    shfree(seen);
+    yyjson_doc_free(doc);
+    return status;
+}
+
+pm_status_t pm_manifest_load_file(const char *path,
+                                  pm_arena_t *arena,
+                                  pm_manifest_t *out,
+                                  pm_err_t *err) {
+    pm_err_clear(err);
+
+    if (arena == NULL || out == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "manifest load arguments must not be NULL");
+        return PM_ERR_INTERNAL;
+    }
+
+    out->entries = NULL;
+    out->count = 0;
+
+    if (path == NULL || path[0] == '\0') {
+        pm_err_set(err, PM_ERR_IO, "manifest path must not be empty");
+        return PM_ERR_IO;
+    }
+
+    bool use_stdin = (strcmp(path, "-") == 0);
+    FILE *fp = NULL;
+
+    if (use_stdin) {
+        fp = stdin;
+    } else {
+        fp = fopen(path, "rb");
+        if (fp == NULL) {
+            pm_err_set(err, PM_ERR_IO,
+                       "failed to open manifest '%s': %s", path, strerror(errno));
+            return PM_ERR_IO;
+        }
+
+        struct stat st;
+        if (fstat(fileno(fp), &st) == 0 && S_ISDIR(st.st_mode)) {
+            fclose(fp);
+            pm_err_set(err, PM_ERR_IO,
+                       "manifest path '%s' is a directory", path);
+            return PM_ERR_IO;
+        }
+    }
+
+    pm_buf_t buf;
+    pm_buf_init(&buf);
+    pm_status_t status = PM_OK;
+
+    uint8_t chunk[PM_MANIFEST_IO_CHUNK];
+    for (;;) {
+        size_t nread = fread(chunk, 1, sizeof(chunk), fp);
+        if (nread > 0) {
+            size_t next_len = 0;
+            if (!pm_add_size(buf.len, nread, &next_len) || next_len > PM_MANIFEST_MAX_BYTES) {
+                pm_err_set(err, PM_ERR_OVERFLOW,
+                           "manifest input exceeds maximum allowed size (%zu bytes)",
+                           PM_MANIFEST_MAX_BYTES);
+                status = PM_ERR_OVERFLOW;
+                goto cleanup;
+            }
+            if (!pm_buf_append(&buf, chunk, nread)) {
+                pm_err_set(err, PM_ERR_NOMEM, "out of memory reading manifest");
+                status = PM_ERR_NOMEM;
+                goto cleanup;
+            }
+        }
+        if (nread < sizeof(chunk)) {
+            if (ferror(fp)) {
+                pm_err_set(err, PM_ERR_IO,
+                           "failed reading manifest '%s': %s",
+                           use_stdin ? "-" : path,
+                           strerror(errno));
+                status = PM_ERR_IO;
+                goto cleanup;
+            }
+            break; /* EOF */
+        }
+    }
+
+    status = pm_manifest_parse(pm_buf_as_slice(&buf), arena, out, err);
+
+cleanup:
+    if (!use_stdin && fp != NULL) {
+        fclose(fp);
+    }
+    pm_buf_free(&buf);
+    return status;
+}
+
+static int pm_manifest_entry_ptr_cmp(const void *a, const void *b) {
+    const pm_manifest_entry_t *const *ea = (const pm_manifest_entry_t *const *)a;
+    const pm_manifest_entry_t *const *eb = (const pm_manifest_entry_t *const *)b;
+    return pm_slice_cmp((*ea)->source_key, (*eb)->source_key);
+}
+
+pm_status_t pm_manifest_emit(const pm_manifest_entry_t *entries,
+                             size_t count,
+                             pm_buf_t *out,
+                             pm_err_t *err) {
+    pm_err_clear(err);
+
+    if (out == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "manifest emit output buffer must not be NULL");
+        return PM_ERR_INTERNAL;
+    }
+
+    pm_buf_reset(out);
+
+    if (count > 0 && entries == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "manifest entries must not be NULL when count > 0");
+        return PM_ERR_INTERNAL;
+    }
+
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    if (doc == NULL) {
+        pm_err_set(err, PM_ERR_NOMEM, "out of memory creating JSON document");
+        return PM_ERR_NOMEM;
+    }
+
+    pm_status_t status = PM_OK;
+    const pm_manifest_entry_t **sorted = NULL;
+    char *json_str = NULL;
+
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    if (root == NULL) {
+        pm_err_set(err, PM_ERR_NOMEM, "out of memory creating JSON root object");
+        status = PM_ERR_NOMEM;
+        goto cleanup;
+    }
+    yyjson_mut_doc_set_root(doc, root);
+
+    if (count > 0) {
+        size_t ptr_bytes = 0;
+        if (!pm_mul_size(count, sizeof(*sorted), &ptr_bytes)) {
+            pm_err_set(err, PM_ERR_OVERFLOW, "manifest entry count overflow");
+            status = PM_ERR_OVERFLOW;
+            goto cleanup;
+        }
+        sorted = (const pm_manifest_entry_t **)malloc(ptr_bytes);
+        if (sorted == NULL) {
+            pm_err_set(err, PM_ERR_NOMEM, "out of memory sorting manifest entries");
+            status = PM_ERR_NOMEM;
+            goto cleanup;
+        }
+
+        for (size_t i = 0; i < count; i++) {
+            sorted[i] = &entries[i];
+        }
+        qsort(sorted, count, sizeof(*sorted), pm_manifest_entry_ptr_cmp);
+
+        for (size_t i = 0; i < count; i++) {
+            const pm_manifest_entry_t *e = sorted[i];
+            pm_slice_t val = (e->target_url.len > 0) ? e->target_url : e->revved_path;
+
+            const char *kptr = (e->source_key.ptr != NULL) ? (const char *)e->source_key.ptr : "";
+            const char *vptr = (val.ptr != NULL) ? (const char *)val.ptr : "";
+
+            yyjson_mut_val *kval = yyjson_mut_strn(doc, kptr, e->source_key.len);
+            yyjson_mut_val *vval = yyjson_mut_strn(doc, vptr, val.len);
+            if (kval == NULL || vval == NULL || !yyjson_mut_obj_add(root, kval, vval)) {
+                pm_err_set(err, PM_ERR_NOMEM, "out of memory building output manifest JSON");
+                status = PM_ERR_NOMEM;
+                goto cleanup;
+            }
+        }
+    }
+
+    size_t json_len = 0;
+    yyjson_write_err werr;
+    memset(&werr, 0, sizeof(werr));
+    json_str = yyjson_mut_write_opts(doc, YYJSON_WRITE_PRETTY, NULL, &json_len, &werr);
+    if (json_str == NULL) {
+        if (werr.code == YYJSON_WRITE_ERROR_MEMORY_ALLOCATION) {
+            pm_err_set(err, PM_ERR_NOMEM, "out of memory serializing output manifest");
+            status = PM_ERR_NOMEM;
+        } else {
+            pm_err_set(err, PM_ERR_MANIFEST,
+                       "failed to serialize output manifest: %s",
+                       (werr.msg != NULL) ? werr.msg : "write error");
+            status = PM_ERR_MANIFEST;
+        }
+        goto cleanup;
+    }
+
+    if (!pm_buf_append(out, json_str, json_len) ||
+        !pm_buf_append_byte(out, (uint8_t)'\n') ||
+        !pm_buf_append_nul(out)) {
+        pm_buf_reset(out);
+        pm_err_set(err, PM_ERR_NOMEM, "out of memory writing output manifest buffer");
+        status = PM_ERR_NOMEM;
+        goto cleanup;
+    }
+
+    status = PM_OK;
+
+cleanup:
+    free(json_str);
+    free(sorted);
+    yyjson_mut_doc_free(doc);
+    return status;
+}
