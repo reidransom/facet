@@ -24,6 +24,7 @@ enum {
     OPT_MANIFEST = 256,
     OPT_MATCH_REVVED,
     OPT_CONFIG,
+    OPT_PROJECT,
     OPT_TARGET,
     OPT_CDN,
     OPT_PATH_LAYOUT,
@@ -51,7 +52,8 @@ static void print_usage(FILE *stream) {
             "\n"
             "Configuration & Targets:\n"
             "  --config PATH           Path to config (.toml/.yaml/.yml/.json), or \"-\" to disable discovery\n"
-            "  --target NAME           Named target profile from config\n"
+            "  --project PATH          Path to shared project.toml (auto-discovered if no premap.* exists)\n"
+            "  --target NAME           Named target profile from config or project.toml\n"
             "  --cdn URL               Single-CDN absolute base URL (zero-config mode)\n"
             "  --path-layout MODE      Override path layout: preserve | flatten | strip_prefix\n"
             "\n"
@@ -229,6 +231,7 @@ int main(int argc, char **argv) {
         {"manifest", OPT_MANIFEST, OPTPARSE_REQUIRED},
         {"match-revved", OPT_MATCH_REVVED, OPTPARSE_NONE},
         {"config", OPT_CONFIG, OPTPARSE_REQUIRED},
+        {"project", OPT_PROJECT, OPTPARSE_REQUIRED},
         {"target", OPT_TARGET, OPTPARSE_REQUIRED},
         {"cdn", OPT_CDN, OPTPARSE_REQUIRED},
         {"path-layout", OPT_PATH_LAYOUT, OPTPARSE_REQUIRED},
@@ -295,6 +298,9 @@ int main(int argc, char **argv) {
             break;
         case OPT_CONFIG:
             cli.config_path = options.optarg;
+            break;
+        case OPT_PROJECT:
+            cli.project_path = options.optarg;
             break;
         case OPT_TARGET:
             cli.target_name = options.optarg;
@@ -386,6 +392,11 @@ int main(int argc, char **argv) {
 
     if (manifest_path == NULL || manifest_path[0] == '\0') {
         fprintf(stderr, "premap: missing required option --manifest\n");
+        exit_code = PM_EXIT_USAGE;
+        goto cleanup;
+    }
+    if (cli.config_path != NULL && cli.project_path != NULL) {
+        fprintf(stderr, "premap: --config and --project cannot be combined\n");
         exit_code = PM_EXIT_USAGE;
         goto cleanup;
     }

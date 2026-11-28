@@ -34,6 +34,7 @@ typedef struct {
 
 typedef struct {
     const char *config_path;
+    const char *project_path;
     const char *target_name;
     const char *cdn_url;
     bool has_path_layout;
@@ -67,7 +68,7 @@ typedef struct pm_config {
 /*
  * Auto-discovers a config file in `cwd_or_null` (or current directory when
  * NULL) in strict priority order:
- *   premap.toml -> premap.yaml -> premap.yml -> premap.json
+ *   premap.toml -> premap.yaml -> premap.yml -> premap.json -> project.toml
  *
  * Only regular files (via stat + S_ISREG) match. On match, writes the path
  * (NUL-terminated) into `found_path` and returns true. Otherwise resets
@@ -99,9 +100,28 @@ pm_status_t pm_config_parse_bytes(pm_slice_t bytes,
                                   pm_err_t *err);
 
 /*
+ * Parses shared `project.toml` bytes (reading optional `[premap]`, `[cdnware]`
+ * `src`/`dest`, and `[takeoff.<target>]` `cdn_base_url` while ignoring
+ * unrelated tables), resolves the selected target profile (defaulting to
+ * `"default"` for `[takeoff.default]`) and CLI overrides, and writes the
+ * resolved effective config into `out` backed by `arena`.
+ *
+ * Secret redaction guarantee: error messages written to `err` NEVER echo raw
+ * scalar values, unknown key names, or file excerpts from `bytes`.
+ */
+pm_status_t pm_config_parse_project_bytes(pm_slice_t bytes,
+                                          const char *display_path,
+                                          const pm_cli_overrides_t *cli,
+                                          pm_arena_t *arena,
+                                          pm_config_t *out,
+                                          pm_err_t *err);
+
+/*
  * High-level config loader for CLI usage:
+ *   - `cli->project_path != NULL`: loads that explicit shared project.toml.
  *   - `cli->config_path == "-"`: disables discovery (CLI-only / zero-config).
- *   - `cli->config_path != NULL`: loads that explicit path (format by ext).
+ *   - `cli->config_path != NULL`: loads that explicit path (format by ext;
+ *     basename `project.toml` uses shared project.toml parsing).
  *   - Otherwise: calls `pm_config_discover(NULL, ...)`.
  *   - When no config file is loaded, synthesizes config from CLI flags
  *     (e.g. `--cdn <url>`).

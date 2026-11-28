@@ -933,6 +933,291 @@ static pm_status_t pm_parse_toml(pm_slice_t bytes,
     return st;
 }
 
+static bool pm_path_is_project_toml(const char *path) {
+    if (path == NULL || path[0] == '\0') {
+        return false;
+    }
+    const char *base = strrchr(path, '/');
+    base = (base != NULL) ? (base + 1) : path;
+    return strcmp(base, "project.toml") == 0;
+}
+
+static bool pm_toml_find_key(toml_datum_t tab, const char *name, toml_datum_t *out) {
+    if (tab.type != TOML_TABLE || tab.u.tab.size < 0) {
+        return false;
+    }
+    pm_slice_t want = pm_slice_from_cstr(name);
+    size_t n = (size_t)tab.u.tab.size;
+    for (size_t i = 0; i < n; i++) {
+        const char *k = tab.u.tab.key[i];
+        int klen = tab.u.tab.len[i];
+        if (k != NULL && klen > 0 &&
+            pm_slice_eq(pm_slice_from_bytes(k, (size_t)klen), want)) {
+            if (out != NULL) {
+                *out = tab.u.tab.value[i];
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+static pm_status_t pm_build_rev_strip_prefix(pm_slice_t rev_dir,
+                                             pm_arena_t *raw_arena,
+                                             pm_slice_t *out,
+                                             pm_err_t *err) {
+    size_t start = 0;
+    size_t end = rev_dir.len;
+    while (start < end && rev_dir.ptr[start] == (uint8_t)'/') {
+        start++;
+    }
+    while (end > start && rev_dir.ptr[end - 1] == (uint8_t)'/') {
+        end--;
+    }
+    size_t trimmed_len = end - start;
+    if (trimmed_len == 0) {
+        *out = pm_slice_from_bytes(NULL, 0);
+        return PM_OK;
+    }
+
+    size_t total = 0;
+    if (!pm_add_size(trimmed_len, (size_t)3, &total)) {
+        pm_err_set(err, PM_ERR_OVERFLOW, "rev_dir path length overflow");
+        return PM_ERR_OVERFLOW;
+    }
+    char *buf = pm_arena_alloc(raw_arena, total);
+    if (buf == NULL) {
+        pm_err_set(err, PM_ERR_NOMEM, "out of memory building strip_prefix");
+        return PM_ERR_NOMEM;
+    }
+    buf[0] = '/';
+    memcpy(buf + 1, rev_dir.ptr + start, trimmed_len);
+    buf[1 + trimmed_len] = '/';
+    buf[2 + trimmed_len] = '\0';
+    *out = pm_slice_from_bytes(buf, trimmed_len + 2);
+    return PM_OK;
+}
+
+static pm_status_t pm_parse_project_toml(pm_slice_t bytes,
+                                         const char *display_path,
+                                         const pm_cli_overrides_t *cli,
+                                         pm_arena_t *raw_arena,
+                                         pm_raw_config_t *raw,
+                                         pm_err_t *err) {
+    if (bytes.len > (size_t)INT_MAX) {
+        pm_cfg_err(err, PM_ERR_OVERFLOW, display_path, pm_loc_none(), NULL,
+                   "config input exceeds parser limit");
+        return PM_ERR_OVERFLOW;
+    }
+    if (bytes.len > 0 && memchr(bytes.ptr, '\0', bytes.len) != NULL) {
+        pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_loc_none(), NULL,
+                   "toml parse error");
+        return PM_ERR_CONFIG;
+    }
+
+    const char *src = (bytes.ptr != NULL) ? (const char *)bytes.ptr : "";
+    toml_result_t res = toml_parse(src, (int)bytes.len);
+    if (!res.ok) {
+        /* Secret redaction: NEVER echo res.errmsg verbatim. */
+        toml_free(res);
+        pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_loc_none(), NULL,
+                   "toml parse error");
+        return PM_ERR_CONFIG;
+    }
+
+    pm_status_t st = PM_OK;
+    if (res.toptab.type != TOML_TABLE || res.toptab.u.tab.size < 0) {
+        pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(res.toptab), NULL,
+                   "expected table");
+        st = PM_ERR_CONFIG;
+        goto cleanup;
+    }
+
+    /* 1. Optional [premap] table uses full strict premap config schema. */
+    toml_datum_t premap_tab;
+    if (pm_toml_find_key(res.toptab, "premap", &premap_tab)) {
+        st = pm_toml_parse_section(premap_tab, true, display_path, "premap",
+                                   raw_arena, &raw->top, raw, err);
+        if (st != PM_OK) {
+            goto cleanup;
+        }
+    }
+
+    /* 2. Optional [cdnware] table provides default src_dir/rev_dir. */
+    toml_datum_t cdnware_tab;
+    if (pm_toml_find_key(res.toptab, "cdnware", &cdnware_tab)) {
+        if (cdnware_tab.type != TOML_TABLE || cdnware_tab.u.tab.size < 0) {
+            pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(cdnware_tab),
+                       "cdnware", "expected table");
+            st = PM_ERR_CONFIG;
+            goto cleanup;
+        }
+        toml_datum_t src_val;
+        if (!raw->top.has_src_dir && pm_toml_find_key(cdnware_tab, "src", &src_val)) {
+            st = pm_toml_get_string(src_val, display_path, "cdnware.src", raw_arena,
+                                    &raw->top.src_dir, err);
+            if (st != PM_OK) {
+                goto cleanup;
+            }
+            raw->top.has_src_dir = true;
+            raw->top.src_dir_loc = pm_toml_loc(src_val);
+        }
+        toml_datum_t dest_val;
+        if (!raw->top.has_rev_dir && pm_toml_find_key(cdnware_tab, "dest", &dest_val)) {
+            st = pm_toml_get_string(dest_val, display_path, "cdnware.dest", raw_arena,
+                                    &raw->top.rev_dir, err);
+            if (st != PM_OK) {
+                goto cleanup;
+            }
+            raw->top.has_rev_dir = true;
+            raw->top.rev_dir_loc = pm_toml_loc(dest_val);
+        }
+    }
+
+    /* 3. Optional [takeoff.<target>] table provides cdn_base_url when not handled by [premap]. */
+    toml_datum_t takeoff_tab;
+    if (pm_toml_find_key(res.toptab, "takeoff", &takeoff_tab)) {
+        if (takeoff_tab.type != TOML_TABLE || takeoff_tab.u.tab.size < 0) {
+            pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(takeoff_tab),
+                       "takeoff", "expected table");
+            st = PM_ERR_CONFIG;
+            goto cleanup;
+        }
+
+        const char *cli_target = (cli != NULL && cli->target_name != NULL &&
+                                  cli->target_name[0] != '\0')
+                                     ? cli->target_name
+                                     : NULL;
+        bool premap_handles = false;
+        if (cli_target != NULL) {
+            pm_slice_t want_s = pm_slice_from_cstr(cli_target);
+            for (size_t i = 0; i < arrlenu(raw->targets); i++) {
+                if (pm_slice_eq(raw->targets[i].name, want_s)) {
+                    premap_handles = true;
+                    break;
+                }
+            }
+        } else if (raw->top.has_destinations || raw->top.has_default_destination) {
+            premap_handles = true;
+        }
+
+        if (!premap_handles) {
+            const char *want_target = (cli_target != NULL) ? cli_target : "default";
+            toml_datum_t tgt_tab;
+            if (!pm_toml_find_key(takeoff_tab, want_target, &tgt_tab)) {
+                if (cli != NULL && cli->cdn_url != NULL && cli_target == NULL) {
+                    st = PM_OK;
+                    goto cleanup;
+                }
+                pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(takeoff_tab),
+                           "takeoff", "target not defined");
+                st = PM_ERR_CONFIG;
+                goto cleanup;
+            }
+            if (tgt_tab.type != TOML_TABLE || tgt_tab.u.tab.size < 0) {
+                pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(tgt_tab),
+                           "takeoff", "expected table");
+                st = PM_ERR_CONFIG;
+                goto cleanup;
+            }
+
+            if (cli != NULL && cli->cdn_url != NULL) {
+                if (cli_target != NULL) {
+                    pm_raw_target_t rt;
+                    memset(&rt, 0, sizeof(rt));
+                    if (!pm_arena_copy_slice(raw_arena, pm_slice_from_cstr(cli_target), &rt.name)) {
+                        pm_err_set(err, PM_ERR_NOMEM, "out of memory copying target name");
+                        st = PM_ERR_NOMEM;
+                        goto cleanup;
+                    }
+                    arrput(raw->targets, rt);
+                    raw->has_targets = true;
+                }
+                st = PM_OK;
+                goto cleanup;
+            }
+
+            toml_datum_t url_val;
+            if (!pm_toml_find_key(tgt_tab, "cdn_base_url", &url_val)) {
+                pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_toml_loc(tgt_tab),
+                           "takeoff.cdn_base_url", "missing required cdn_base_url");
+                st = PM_ERR_CONFIG;
+                goto cleanup;
+            }
+
+            pm_slice_t cdn_url;
+            st = pm_toml_get_string(url_val, display_path, "takeoff.cdn_base_url",
+                                    raw_arena, &cdn_url, err);
+            if (st != PM_OK) {
+                goto cleanup;
+            }
+
+            pm_slice_t eff_rev = pm_slice_from_cstr("assets-rev");
+            if (raw->top.has_rev_dir) {
+                eff_rev = raw->top.rev_dir;
+            }
+            if (cli != NULL && cli->rev_dir != NULL && cli->rev_dir[0] != '\0') {
+                eff_rev = pm_slice_from_cstr(cli->rev_dir);
+            }
+
+            pm_slice_t strip_prefix;
+            st = pm_build_rev_strip_prefix(eff_rev, raw_arena, &strip_prefix, err);
+            if (st != PM_OK) {
+                goto cleanup;
+            }
+
+            pm_slice_t dest_name;
+            if (!pm_arena_copy_slice(raw_arena, pm_slice_from_cstr("default"), &dest_name)) {
+                pm_err_set(err, PM_ERR_NOMEM, "out of memory copying destination name");
+                st = PM_ERR_NOMEM;
+                goto cleanup;
+            }
+
+            pm_raw_dest_t dest;
+            memset(&dest, 0, sizeof(dest));
+            dest.name = dest_name;
+            dest.has_base_url = true;
+            dest.base_url = cdn_url;
+            dest.base_url_loc = pm_toml_loc(url_val);
+            dest.has_path_layout = true;
+            dest.path_layout = PM_LAYOUT_STRIP_PREFIX;
+            dest.path_layout_loc = pm_toml_loc(url_val);
+            dest.has_strip_prefix = true;
+            dest.strip_prefix = strip_prefix;
+            dest.strip_prefix_loc = pm_toml_loc(url_val);
+            dest.has_encode_paths = true;
+            dest.encode_paths = true;
+
+            if (cli_target != NULL) {
+                pm_raw_target_t rt;
+                memset(&rt, 0, sizeof(rt));
+                if (!pm_arena_copy_slice(raw_arena, pm_slice_from_cstr(cli_target), &rt.name)) {
+                    pm_err_set(err, PM_ERR_NOMEM, "out of memory copying target name");
+                    st = PM_ERR_NOMEM;
+                    goto cleanup;
+                }
+                arrput(rt.section.destinations, dest);
+                rt.section.has_destinations = true;
+                rt.section.has_default_destination = true;
+                rt.section.default_destination = dest_name;
+                rt.section.default_destination_loc = pm_toml_loc(url_val);
+                arrput(raw->targets, rt);
+                raw->has_targets = true;
+            } else {
+                arrput(raw->top.destinations, dest);
+                raw->top.has_destinations = true;
+                raw->top.has_default_destination = true;
+                raw->top.default_destination = dest_name;
+                raw->top.default_destination_loc = pm_toml_loc(url_val);
+            }
+        }
+    }
+
+cleanup:
+    toml_free(res);
+    return st;
+}
+
 /* -------------------------------------------------------------------------
  * YAML Front-End (libyaml event parser)
  * ------------------------------------------------------------------------- */
@@ -3225,7 +3510,8 @@ bool pm_config_discover(const char *cwd_or_null, pm_buf_t *found_path) {
         "premap.toml",
         "premap.yaml",
         "premap.yml",
-        "premap.json"
+        "premap.json",
+        "project.toml"
     };
 
     if (found_path == NULL) {
@@ -3372,6 +3658,48 @@ pm_status_t pm_config_parse_bytes(pm_slice_t bytes,
     return st;
 }
 
+pm_status_t pm_config_parse_project_bytes(pm_slice_t bytes,
+                                          const char *display_path,
+                                          const pm_cli_overrides_t *cli,
+                                          pm_arena_t *arena,
+                                          pm_config_t *out,
+                                          pm_err_t *err) {
+    pm_err_clear(err);
+
+    if (arena == NULL || out == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "config parse arguments must not be NULL");
+        return PM_ERR_INTERNAL;
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->default_dest_index = PM_DEST_INDEX_NONE;
+
+    if (bytes.len > 0 && bytes.ptr == NULL) {
+        pm_err_set(err, PM_ERR_INTERNAL, "config bytes pointer is NULL with non-zero length");
+        return PM_ERR_INTERNAL;
+    }
+    if (bytes.len > 0 && !pm_is_valid_utf8(bytes.ptr, bytes.len)) {
+        pm_cfg_err(err, PM_ERR_CONFIG, display_path, pm_loc_none(), NULL,
+                   "invalid UTF-8 encoding");
+        return PM_ERR_CONFIG;
+    }
+
+    pm_arena_t raw_arena;
+    pm_arena_init(&raw_arena, 0);
+
+    pm_raw_config_t raw;
+    memset(&raw, 0, sizeof(raw));
+
+    pm_status_t st = pm_parse_project_toml(bytes, display_path, cli, &raw_arena, &raw, err);
+    if (st == PM_OK) {
+        st = pm_resolve_config(&raw, true, display_path, cli, arena, out, err);
+    }
+
+    pm_raw_config_free(&raw);
+    pm_arena_destroy(&raw_arena);
+    return st;
+}
+
 static pm_status_t pm_read_config_file(const char *path, pm_buf_t *out, pm_err_t *err) {
     pm_buf_reset(out);
 
@@ -3442,13 +3770,29 @@ pm_status_t pm_config_load(const pm_cli_overrides_t *cli,
     out->default_dest_index = PM_DEST_INDEX_NONE;
 
     const char *explicit_path = (cli != NULL) ? cli->config_path : NULL;
+    const char *project_path = (cli != NULL) ? cli->project_path : NULL;
+    if (explicit_path != NULL && project_path != NULL) {
+        pm_cfg_err(err, PM_ERR_CONFIG, "<cli>", pm_loc_none(), "--project",
+                   "--config and --project cannot be combined");
+        return PM_ERR_CONFIG;
+    }
     bool disable_discovery = (explicit_path != NULL && strcmp(explicit_path, "-") == 0);
 
     pm_buf_t discovered;
     pm_buf_init(&discovered);
 
     const char *load_path = NULL;
-    if (disable_discovery) {
+    bool is_project_mode = false;
+    if (project_path != NULL) {
+        if (project_path[0] == '\0') {
+            pm_buf_free(&discovered);
+            pm_cfg_err(err, PM_ERR_CONFIG, "<cli>", pm_loc_none(), "--project",
+                       "project path must not be empty");
+            return PM_ERR_CONFIG;
+        }
+        load_path = project_path;
+        is_project_mode = true;
+    } else if (disable_discovery) {
         load_path = NULL;
     } else if (explicit_path != NULL) {
         if (explicit_path[0] == '\0') {
@@ -3458,8 +3802,10 @@ pm_status_t pm_config_load(const pm_cli_overrides_t *cli,
             return PM_ERR_CONFIG;
         }
         load_path = explicit_path;
+        is_project_mode = pm_path_is_project_toml(load_path);
     } else if (pm_config_discover(NULL, &discovered)) {
         load_path = (const char *)discovered.data;
+        is_project_mode = pm_path_is_project_toml(load_path);
     }
 
     pm_status_t status = PM_OK;
@@ -3476,13 +3822,24 @@ pm_status_t pm_config_load(const pm_cli_overrides_t *cli,
         pm_buf_free(&discovered);
         return PM_ERR_CONFIG;
     }
+    if (is_project_mode && fmt != PM_CFG_FMT_TOML) {
+        pm_cfg_err(err, PM_ERR_CONFIG, load_path, pm_loc_none(), "--project",
+                   "project file must use .toml extension");
+        pm_buf_free(&discovered);
+        return PM_ERR_CONFIG;
+    }
 
     pm_buf_t file_bytes;
     pm_buf_init(&file_bytes);
     status = pm_read_config_file(load_path, &file_bytes, err);
     if (status == PM_OK) {
-        status = pm_config_parse_bytes(pm_buf_as_slice(&file_bytes), fmt, load_path,
-                                       cli, arena, out, err);
+        if (is_project_mode) {
+            status = pm_config_parse_project_bytes(pm_buf_as_slice(&file_bytes), load_path,
+                                                   cli, arena, out, err);
+        } else {
+            status = pm_config_parse_bytes(pm_buf_as_slice(&file_bytes), fmt, load_path,
+                                           cli, arena, out, err);
+        }
     }
 
     pm_buf_free(&file_bytes);

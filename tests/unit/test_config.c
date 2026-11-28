@@ -319,13 +319,21 @@ UTEST(config, autodiscovery_priority_and_disable) {
     ASSERT_FALSE(pm_config_discover(tmpdir, &found));
     ASSERT_EQ(found.len, (size_t)0);
 
-    char p_json[256], p_yml[256], p_yaml[256], p_toml[256];
+    char p_project[256], p_json[256], p_yml[256], p_yaml[256], p_toml[256];
+    (void)snprintf(p_project, sizeof(p_project), "%s/project.toml", tmpdir);
     (void)snprintf(p_json, sizeof(p_json), "%s/premap.json", tmpdir);
     (void)snprintf(p_yml, sizeof(p_yml), "%s/premap.yml", tmpdir);
     (void)snprintf(p_yaml, sizeof(p_yaml), "%s/premap.yaml", tmpdir);
     (void)snprintf(p_toml, sizeof(p_toml), "%s/premap.toml", tmpdir);
 
-    /* 1. premap.json only */
+    /* 0. project.toml discovered when no premap.* config exists */
+    ASSERT_TRUE(write_text_file(
+        p_project,
+        "[takeoff.default]\ncdn_base_url = \"https://cdn.example.com/site/prod/assets-rev/\"\n"));
+    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_STREQ((const char *)found.data, p_project);
+
+    /* 1. premap.json beats project.toml */
     ASSERT_TRUE(write_text_file(p_json, PRD_JSON));
     ASSERT_TRUE(pm_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_json);
@@ -398,6 +406,7 @@ UTEST(config, autodiscovery_priority_and_disable) {
     (void)unlink(p_yaml);
     (void)unlink(p_yml);
     (void)unlink(p_json);
+    (void)unlink(p_project);
     (void)rmdir(tmpdir);
     pm_buf_free(&found);
     pm_arena_destroy(&arena);
@@ -767,6 +776,125 @@ UTEST(config, invalid_utf8_and_embedded_nul_rejected) {
     ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_bytes(toml_nul, sizeof(toml_nul)),
                                     PM_CFG_FMT_TOML, "bad.toml", NULL, &arena, &cfg, &err),
               PM_ERR_CONFIG);
+
+    pm_arena_destroy(&arena);
+}
+
+UTEST(config, project_toml_loading_and_redaction) {
+    const char *proj =
+        "[takeoff.default]\n"
+        "url = \"https://r2ware.dev/\"\n"
+        "api_key_env = \"DASH_API_TOKEN\"\n"
+        "site = \"pfly\"\n"
+        "directory = \"./_site\"\n"
+        "cdn_base_url = \"https://cdn.r2ware.dev/pfly/prod/assets-rev/\"\n"
+        "\n"
+        "[takeoff.dev]\n"
+        "url = \"https://r2ware.smart.r2box.dev:8444/\"\n"
+        "api_key_env = \"DASH_DEV_API_TOKEN\"\n"
+        "site = \"pfly\"\n"
+        "directory = \"./_site-dev\"\n"
+        "cdn_base_url = \"https://cdn.r2ware.dev/pfly/dev/assets-rev/\"\n"
+        "\n"
+        "[takeoff.nocdn]\n"
+        "url = \"https://r2ware.dev/\"\n"
+        "site = \"pfly\"\n"
+        "\n"
+        "[cdnware]\n"
+        "src = \"static-src\"\n"
+        "dest = \"static-rev\"\n"
+        "google_fonts = true\n"
+        "\n"
+        "[notifuse]\n"
+        "api_url = \"https://mail.r2ware.dev\"\n"
+        "secret = \"" CANARY "\"\n";
+
+    pm_arena_t arena;
+    pm_arena_init(&arena, 0);
+    pm_config_t cfg;
+    pm_err_t err;
+
+    /* 1. Default target (no --target) selects [takeoff.default] and [cdnware] src/dest */
+    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+                                            NULL, &arena, &cfg, &err),
+              PM_OK);
+    ASSERT_TRUE(pm_slice_eq(cfg.src_dir, pm_slice_from_cstr("static-src")));
+    ASSERT_TRUE(pm_slice_eq(cfg.rev_dir, pm_slice_from_cstr("static-rev")));
+    ASSERT_EQ(cfg.dest_count, (size_t)1);
+    ASSERT_EQ(cfg.default_dest_index, (size_t)0);
+    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
+                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
+    ASSERT_EQ(cfg.destinations[0].path_layout, PM_LAYOUT_STRIP_PREFIX);
+    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].strip_prefix,
+                            pm_slice_from_cstr("/static-rev/")));
+    ASSERT_TRUE(cfg.destinations[0].encode_paths);
+
+    /* 2. --target dev selects [takeoff.dev], isolated from [takeoff.nocdn] */
+    pm_cli_overrides_t cli;
+    memset(&cli, 0, sizeof(cli));
+    cli.target_name = "dev";
+    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+                                            &cli, &arena, &cfg, &err),
+              PM_OK);
+    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
+                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
+
+    /* 3. Missing cdn_base_url fails cleanly without leaking unrelated secrets */
+    memset(&cli, 0, sizeof(cli));
+    cli.target_name = "nocdn";
+    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+                                            &cli, &arena, &cfg, &err),
+              PM_ERR_CONFIG);
+    ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
+
+    /* 4. Unknown target fails cleanly without leaking secrets */
+    memset(&cli, 0, sizeof(cli));
+    cli.target_name = "staging";
+    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+                                            &cli, &arena, &cfg, &err),
+              PM_ERR_CONFIG);
+    ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
+
+    /* 5. Malformed project.toml with secret canary never leaks canary */
+    const char *bad_proj =
+        "[takeoff.default]\n"
+        "cdn_base_url = \"http://" CANARY "/\"\n"
+        "[notifuse]\n"
+        "token = \"" CANARY "\"\n";
+    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(bad_proj), "project.toml",
+                                            NULL, &arena, &cfg, &err),
+              PM_ERR_URL);
+    ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
+
+    /* 6. Auto-discovery via pm_config_load in a directory containing only project.toml */
+    char tmpdir[] = "/tmp/premap_proj_test_XXXXXX";
+    ASSERT_TRUE(mkdtemp(tmpdir) != NULL);
+    char p_proj[256];
+    (void)snprintf(p_proj, sizeof(p_proj), "%s/project.toml", tmpdir);
+    ASSERT_TRUE(write_text_file(p_proj, proj));
+
+    char old_cwd[512];
+    ASSERT_TRUE(getcwd(old_cwd, sizeof(old_cwd)) != NULL);
+    ASSERT_EQ(chdir(tmpdir), 0);
+
+    ASSERT_EQ(pm_config_load(NULL, &arena, &cfg, &err), PM_OK);
+    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
+                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
+
+    memset(&cli, 0, sizeof(cli));
+    cli.project_path = p_proj;
+    cli.target_name = "dev";
+    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_OK);
+    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
+                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
+
+    /* --config and --project together rejected */
+    cli.config_path = "premap.toml";
+    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_ERR_CONFIG);
+
+    ASSERT_EQ(chdir(old_cwd), 0);
+    (void)unlink(p_proj);
+    (void)rmdir(tmpdir);
 
     pm_arena_destroy(&arena);
 }
