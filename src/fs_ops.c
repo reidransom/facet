@@ -1293,33 +1293,34 @@ pm_status_t pm_fs_stage_begin(const char *out_dir,
     char *created = mkdtemp((char *)tmpl.data);
     if (created == NULL) {
         int saved_errno = errno;
+        pm_err_set(err, PM_ERR_IO, "mkdtemp in '%s' failed: %s",
+                   parent, strerror(saved_errno));
         pm_buf_free(&tmpl);
         free(parent);
         free(out_copy);
-        pm_err_set(err, PM_ERR_IO, "mkdtemp in '%s' failed: %s",
-                   parent, strerror(saved_errno));
         return PM_ERR_IO;
     }
 
     char *stage_dir = pm_strdup_heap(created);
-    pm_buf_free(&tmpl);
     if (stage_dir == NULL) {
         pm_rm_rf_path(created);
+        pm_buf_free(&tmpl);
         free(parent);
         free(out_copy);
         pm_err_set(err, PM_ERR_NOMEM, "out of memory storing staging path");
         return PM_ERR_NOMEM;
     }
+    pm_buf_free(&tmpl);
 
     int stage_fd = open(stage_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (stage_fd < 0) {
         int saved_errno = errno;
+        pm_err_set(err, PM_ERR_IO, "cannot open staging directory '%s': %s",
+                   stage_dir, strerror(saved_errno));
         pm_rm_rf_path(stage_dir);
         free(stage_dir);
         free(parent);
         free(out_copy);
-        pm_err_set(err, PM_ERR_IO, "cannot open staging directory '%s': %s",
-                   stage_dir, strerror(saved_errno));
         return PM_ERR_IO;
     }
 

@@ -356,7 +356,7 @@ UTEST(fs_worker, symlink_escape_rejection_and_internal_symlink) {
     /* Case A: relative escaping symlink */
     ASSERT_TRUE(test_write_str(site_rel, "sub/index.html", "hi", 0644));
     {
-        char link_path[512];
+        char link_path[1024];
         snprintf(link_path, sizeof(link_path), "%s/sub/escape.txt", site_rel);
         ASSERT_EQ(symlink("../../secret.txt", link_path), 0);
     }
@@ -374,7 +374,7 @@ UTEST(fs_worker, symlink_escape_rejection_and_internal_symlink) {
     /* Case B: absolute escaping symlink */
     ASSERT_TRUE(test_write_str(site_abs, "index.html", "hi", 0644));
     {
-        char link_path[512];
+        char link_path[1024];
         snprintf(link_path, sizeof(link_path), "%s/abs-escape.txt", site_abs);
         ASSERT_EQ(symlink(outside_file, link_path), 0);
     }
@@ -385,8 +385,8 @@ UTEST(fs_worker, symlink_escape_rejection_and_internal_symlink) {
     ASSERT_TRUE(test_write_str(site_safe, "assets-rev/hero.e15d28a4.webp", "WEBP", 0644));
     ASSERT_TRUE(test_mkdir_p(site_safe));
     {
-        char sub_dir[512];
-        char link_path[512];
+        char sub_dir[1024];
+        char link_path[1024];
         snprintf(sub_dir, sizeof(sub_dir), "%s/sub", site_safe);
         ASSERT_TRUE(test_mkdir_p(sub_dir));
         snprintf(link_path, sizeof(link_path), "%s/sub/alias.webp", site_safe);
@@ -420,7 +420,7 @@ UTEST(fs_worker, symlink_escape_rejection_and_internal_symlink) {
     ASSERT_EQ(pm_worker_run(&wopts, NULL, &err), PM_OK);
     ASSERT_EQ(pm_fs_stage_commit(&stage, &err), PM_OK);
 
-    char out_link[512];
+    char out_link[1024];
     snprintf(out_link, sizeof(out_link), "%s/sub/alias.webp", out_safe);
     struct stat lst;
     ASSERT_EQ(lstat(out_link, &lst), 0);
@@ -572,7 +572,7 @@ UTEST(fs_worker, staging_rollback_on_mid_run_error) {
     ASSERT_EQ(test_count_prefix_entries(tmp, ".premap-stage-"), (size_t)0);
     pm_buf_t buf;
     pm_buf_init(&buf);
-    char sentinel_path[512];
+    char sentinel_path[1024];
     snprintf(sentinel_path, sizeof(sentinel_path), "%s/sentinel.txt", out_existing);
     ASSERT_TRUE(test_read_file(sentinel_path, &buf));
     ASSERT_STREQ((const char *)buf.data, "original-out");
@@ -630,7 +630,7 @@ UTEST(fs_worker, link_modes_and_out_swap) {
                                             &arena, &file_scanners, &err), PM_OK);
 
     struct stat in_index_st, in_nomatch_st, in_bin_st, in_css_st, in_src_st;
-    char pbuf[512];
+    char pbuf[1024];
     snprintf(pbuf, sizeof(pbuf), "%s/index.html", site);
     ASSERT_EQ(stat(pbuf, &in_index_st), 0);
     snprintf(pbuf, sizeof(pbuf), "%s/nomatch.html", site);
@@ -787,7 +787,7 @@ UTEST(fs_worker, in_place_mode_permissions_and_untouched) {
                                "BINARY", 0600));
 
     struct stat before_nomatch, before_bin;
-    char pbuf[512];
+    char pbuf[1024];
     snprintf(pbuf, sizeof(pbuf), "%s/nomatch.html", site);
     ASSERT_EQ(stat(pbuf, &before_nomatch), 0);
     snprintf(pbuf, sizeof(pbuf), "%s/assets-rev/hero.e15d28a4.webp", site);
@@ -876,7 +876,7 @@ UTEST(fs_worker, dry_run_strict_tracking_no_writes) {
                                "url('./hero.e15d28a4.webp')", 0644));
 
     struct stat before_html;
-    char pbuf[512];
+    char pbuf[1024];
     snprintf(pbuf, sizeof(pbuf), "%s/index.html", site);
     ASSERT_EQ(stat(pbuf, &before_html), 0);
 
@@ -1086,7 +1086,7 @@ UTEST(fs_worker, multithreaded_stress_240_files) {
     /* Spot-check rewritten site, flat revved, nested revved, untouched src, and binary */
     pm_buf_t rbuf;
     pm_buf_init(&rbuf);
-    char pbuf[512];
+    char pbuf[1024];
 
     for (int i = 0; i < 120; i += 17) {
         char expected[256];

@@ -18,6 +18,10 @@ BASE_CPPFLAGS := -D_POSIX_C_SOURCE=200809L -DYAML_DECLARE_STATIC \
                  -isystem third_party/optparse \
                  -isystem third_party/utest
 
+ifdef VERSION
+BASE_CPPFLAGS += -DPREMAP_VERSION_STRING=\"$(VERSION)\"
+endif
+
 BASE_CFLAGS := -std=c17
 WARN_CFLAGS := -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion \
                -Wstrict-prototypes -Wformat=2 -Wundef

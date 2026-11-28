@@ -12,7 +12,9 @@ extern "C" {
 #define PREMAP_VERSION_MAJOR 0
 #define PREMAP_VERSION_MINOR 1
 #define PREMAP_VERSION_PATCH 0
+#ifndef PREMAP_VERSION_STRING
 #define PREMAP_VERSION_STRING "0.1.0"
+#endif
 
 /* CLI process exit codes. */
 #define PM_EXIT_OK    0
