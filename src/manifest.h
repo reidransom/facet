@@ -1,8 +1,8 @@
-#ifndef PREMAP_MANIFEST_H
-#define PREMAP_MANIFEST_H
+#ifndef FACET_MANIFEST_H
+#define FACET_MANIFEST_H
 
 #include "arena.h"
-#include "premap.h"
+#include "facet.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -17,16 +17,16 @@
  * parsing.
  */
 typedef struct {
-    pm_slice_t source_key;
-    pm_slice_t revved_path;
-    pm_slice_t target_url;
+    facet_slice_t source_key;
+    facet_slice_t revved_path;
+    facet_slice_t target_url;
     bool is_external;
-} pm_manifest_entry_t;
+} facet_manifest_entry_t;
 
-typedef struct pm_manifest {
-    pm_manifest_entry_t *entries;
+typedef struct facet_manifest {
+    facet_manifest_entry_t *entries;
     size_t count;
-} pm_manifest_t;
+} facet_manifest_t;
 
 /*
  * Strictly parses and validates a flat JSON object (`string -> string`)
@@ -41,19 +41,19 @@ typedef struct pm_manifest {
  *     no backslashes, no ".." segments, no query/fragment, no control bytes.
  *   - Empty object "{}" succeeds with `out->count == 0`, `out->entries == NULL`.
  */
-pm_status_t pm_manifest_parse(pm_slice_t json_bytes,
-                              pm_arena_t *arena,
-                              pm_manifest_t *out,
-                              pm_err_t *err);
+facet_status_t facet_manifest_parse(facet_slice_t json_bytes,
+                              facet_arena_t *arena,
+                              facet_manifest_t *out,
+                              facet_err_t *err);
 
 /*
  * Reads an entire manifest from `path` (or `stdin` when `strcmp(path, "-") == 0`)
- * with overflow-checked buffer growth, then validates it via `pm_manifest_parse`.
+ * with overflow-checked buffer growth, then validates it via `facet_manifest_parse`.
  */
-pm_status_t pm_manifest_load_file(const char *path,
-                                  pm_arena_t *arena,
-                                  pm_manifest_t *out,
-                                  pm_err_t *err);
+facet_status_t facet_manifest_load_file(const char *path,
+                                  facet_arena_t *arena,
+                                  facet_manifest_t *out,
+                                  facet_err_t *err);
 
 /*
  * Emits a deterministic, raw UTF-8 byte-sorted, pretty-printed JSON manifest
@@ -64,9 +64,9 @@ pm_status_t pm_manifest_load_file(const char *path,
  * Empty manifests (`count == 0`) emit "{}\n".
  * Resets `out` and appends a trailing NUL byte without incrementing `out->len`.
  */
-pm_status_t pm_manifest_emit(const pm_manifest_entry_t *entries,
+facet_status_t facet_manifest_emit(const facet_manifest_entry_t *entries,
                              size_t count,
-                             pm_buf_t *out,
-                             pm_err_t *err);
+                             facet_buf_t *out,
+                             facet_err_t *err);
 
-#endif /* PREMAP_MANIFEST_H */
+#endif /* FACET_MANIFEST_H */

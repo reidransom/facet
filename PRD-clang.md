@@ -1,6 +1,6 @@
-# PRD: `premap` — Multi-CDN URL Rewriter (C / Clang)
+# PRD: `facet` — Multi-CDN URL Rewriter (C / Clang)
 
-> **Repository:** `~/src/premap`
+> **Repository:** `~/src/facet`
 > **Status:** Draft v2 (Finalized Architecture — C Implementation)
 > **Implementation Language:** C17 (compiled with Clang)
 > **Companion Upstream Tool:** `cdnware` ([`~/src/cdnware`](file:///home/reid/src/cdnware))
@@ -15,17 +15,17 @@ In `cdnware`, asset revisioning (content hashing and flattening) and CDN URL rew
 2. **Single-destination limitation** — a single site cannot easily route different asset types to different CDN origins (e.g., images to a media CDN, JS/CSS to a static CDN, fonts to the site's primary origin).
 3. **Destructive in-place mutation** — mutating `_site` in place prevents fanning one build out to multiple CDN targets without rebuilding the site.
 
-**`premap`** is a standalone, offline native C CLI tool that decouples URL rewriting from asset revisioning:
+**`facet`** is a standalone, offline native C CLI tool that decouples URL rewriting from asset revisioning:
 
 - **Relative URLs are used solely during upstream hashing** so every revved asset gets a single canonical, CDN-independent hash/filename (`app.1f81c53a.css`, `hero.e15d28a4.webp`).
-- **`premap` always writes absolute URLs** into all rewritten HTML, CSS, JS, JSON, SVG, XML, and webmanifest files — including inside revved textual assets — **without re-hashing or renaming files**.
+- **`facet` always writes absolute URLs** into all rewritten HTML, CSS, JS, JSON, SVG, XML, and webmanifest files — including inside revved textual assets — **without re-hashing or renaming files**.
 
 ---
 
 ## 2. Goals & Non-Goals
 
 ### Goals
-- **Identical asset filenames/hashes across all CDNs and environments**: A single upstream revision pass assigns canonical hashes using relative intra-asset references; `premap` preserves those exact filenames across every target.
+- **Identical asset filenames/hashes across all CDNs and environments**: A single upstream revision pass assigns canonical hashes using relative intra-asset references; `facet` preserves those exact filenames across every target.
 - **Always-absolute output URLs**: Every rewritten reference in HTML, CSS, JS, and other configured textual files (both site files and revved textual assets) becomes a full absolute URL (`https://...`), enabling seamless cross-CDN references (e.g., CSS on `cdn.example.com` referencing an image on `media.example.com`).
 - **Manifest-driven input**: Consumes a JSON manifest (`sourceKey -> canonicalRevvedPath`) from a file or `stdin`, paired with an immutable built site directory.
 - **Multi-CDN routing**: Routes assets within a single site to different named CDN destinations using ordered glob rules.
@@ -47,12 +47,12 @@ In `cdnware`, asset revisioning (content hashing and flattening) and CDN URL rew
 ```mermaid
 flowchart LR
     SSG["Static Site Generator"] --> Rev["Upstream Revver (cdnware --relative-assets --no-rewrite-site)"]
-    Rev -->|"Immutable Site + Revved Assets (relative refs for hashing)"| Premap["premap (C17 / Clang)"]
-    Rev -->|"Canonical JSON Manifest (file or stdin)"| Premap
-    Cfg["premap.{toml,yaml,json} + CLI Flags"] --> Premap
-    Premap -->|"--target prod --out _site-prod"| OutProd["_site-prod/ (all absolute URLs) + Prod Manifest"]
-    Premap -->|"--target dev --out _site-dev"| OutDev["_site-dev/ (all absolute URLs) + Dev Manifest"]
-    Premap -->|"--target failover --out _site-failover"| OutFail["_site-failover/ (all absolute URLs) + Failover Manifest"]
+    Rev -->|"Immutable Site + Revved Assets (relative refs for hashing)"| Facet["facet (C17 / Clang)"]
+    Rev -->|"Canonical JSON Manifest (file or stdin)"| Facet
+    Cfg["facet.{toml,yaml,json} + CLI Flags"] --> Facet
+    Facet -->|"--target prod --out _site-prod"| OutProd["_site-prod/ (all absolute URLs) + Prod Manifest"]
+    Facet -->|"--target dev --out _site-dev"| OutDev["_site-dev/ (all absolute URLs) + Dev Manifest"]
+    Facet -->|"--target failover --out _site-failover"| OutFail["_site-failover/ (all absolute URLs) + Failover Manifest"]
 ```
 
 ### 3.1 How Relative Hashing + Absolute Rewriting Work Together
@@ -71,7 +71,7 @@ Trace of a concrete example (`assets/css/app.css` referencing `url("../images/he
        "/assets/images/hero.webp": "/assets-rev/hero.e15d28a4.webp"
      }
      ```
-2. **Downstream (`premap --manifest - --target prod --out _site-prod _site`)**:
+2. **Downstream (`facet --manifest - --target prod --out _site-prod _site`)**:
    - Routes `*.css` → `static` (`https://cdn.example.com/prod/`) and `*.webp` → `media` (`https://media.example.com/prod/`).
    - Computes target URL map:
      - `/assets/css/app.css` → `https://cdn.example.com/prod/app.1f81c53a.css`
@@ -129,11 +129,11 @@ Supplied via `--manifest <path>` or `--manifest -` (`stdin`). Expected format is
 
 ### 5.1 Formats & Precedence
 - **Supported formats**: `.toml`, `.yaml`/`.yml`, `.json`.
-- **Auto-discovery**: When `--config` is omitted, check `CWD` for `premap.toml`, `premap.yaml`, `premap.yml`, `premap.json` (first match wins). `--config -` disables discovery.
+- **Auto-discovery**: When `--config` is omitted, check `CWD` for `facet.toml`, `facet.yaml`, `facet.yml`, `facet.json` (first match wins). `--config -` disables discovery.
 - **Precedence**: `CLI flags > selected target overrides > top-level config > built-in defaults`.
 - **Strict schema & secret redaction**: Unknown keys and malformed types are hard errors. Error messages **must never echo raw values** from config files (so unrelated tables or credentials in shared configs are never leaked).
 
-### 5.2 Config Schema Example (`premap.toml`)
+### 5.2 Config Schema Example (`facet.toml`)
 
 ```toml
 # Directories relative to INPUT_DIR
@@ -230,7 +230,7 @@ Every destination always produces a **full absolute URL**:
 
 ## 6. URL Rewriting Engine (Upgraded Byte Scanner)
 
-`premap` uses a fast, format-agnostic, binary-safe **single-pass multi-pattern byte scanner** written in C with strict left- and right-boundary guards across all configured textual files.
+`facet` uses a fast, format-agnostic, binary-safe **single-pass multi-pattern byte scanner** written in C with strict left- and right-boundary guards across all configured textual files.
 
 ### 6.1 File Scope
 - **Skipped**: `<inputDir>/<src_dir>` (source assets are never rewritten), plus any `--exclude-dir` directories and `--out` if nested.
@@ -285,7 +285,7 @@ Every destination always produces a **full absolute URL**:
 
 ```text
 Usage:
-  premap [OPTIONS] <INPUT_DIR>
+  facet [OPTIONS] <INPUT_DIR>
 
 Input / Manifest:
   --manifest PATH         Path to input JSON manifest, or "-" for stdin (required)
@@ -319,15 +319,15 @@ Rewriting & Validation:
 cdnware --relative-assets --no-rewrite-site _site > manifest.json
 
 # 2. Fan out to multiple CDN targets (identical filenames, all-absolute URLs)
-premap --manifest manifest.json --target prod     --out _site-prod     _site > manifest-prod.json
-premap --manifest manifest.json --target dev      --out _site-dev      _site > manifest-dev.json
-premap --manifest manifest.json --target failover --out _site-failover _site > manifest-failover.json
+facet --manifest manifest.json --target prod     --out _site-prod     _site > manifest-prod.json
+facet --manifest manifest.json --target dev      --out _site-dev      _site > manifest-dev.json
+facet --manifest manifest.json --target failover --out _site-failover _site > manifest-failover.json
 ```
 
 ### Pipe Example
 ```sh
 cdnware --relative-assets --no-rewrite-site _site \
-  | premap --manifest - --target prod --out _site-prod _site \
+  | facet --manifest - --target prod --out _site-prod _site \
   > _site-prod/cdn-manifest.json
 ```
 
@@ -335,7 +335,7 @@ cdnware --relative-assets --no-rewrite-site _site \
 
 ## 9. Companion Upstream Handoff Spec (`cdnware`)
 
-To make `cdnware` a clean upstream producer for `premap`, add two orthogonal flags (and matching `[cdnware]` config keys) to [`cdnware`](file:///home/reid/src/cdnware):
+To make `cdnware` a clean upstream producer for `facet`, add two orthogonal flags (and matching `[cdnware]` config keys) to [`cdnware`](file:///home/reid/src/cdnware):
 
 ### 9.1 `--relative-assets` (`relative_assets = true`)
 - **Behavior in `writeAsset()`** ([cdnware.go](file:///home/reid/src/cdnware/cdnware.go#L400-L450)):
@@ -351,7 +351,7 @@ To make `cdnware` a clean upstream producer for `premap`, add two orthogonal fla
   - When `external_hosts` or `google_fonts` are enabled:
     - Still downloads and stages managed assets into `<src>/lib/.cdnware/`, revisions them into `<dest>/`, and includes both `remoteHTTPSURL -> /<dest>/<flat-hash>` and `/<src>/lib/.cdnware/... -> /<dest>/<flat-hash>` in the emitted JSON manifest.
     - Inside revved CSS/HTML assets, rewrites external references to their canonical relative `./<flat-hash>` (when combined with `--relative-assets`).
-    - Skips rewriting non-asset site files in `external.finish()` so `<inputDir>` stays clean and immutable for `premap`.
+    - Skips rewriting non-asset site files in `external.finish()` so `<inputDir>` stays clean and immutable for `facet`.
 - **Backward compatibility**: Both flags default to `false`; existing standalone and shared-project `cdnware` workflows remain 100% unchanged.
 
 ---
@@ -366,15 +366,15 @@ To make `cdnware` a clean upstream producer for `premap`, add two orthogonal fla
 - **Hardening (release builds)**: `-O2 -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE` with `-Wl,-z,relro,-z,now` on Linux.
 
 ### 10.2 Module Layout & Vendored Dependencies
-All third-party C dependencies are small, permissively licensed, audited, and vendored in-tree under `third_party/` so offline builds require zero package managers or network fetches. Existing C libraries are reused for parsing, serialization, hash maps, path manipulation, CLI options, and unit testing; only `premap`'s domain-specific core stays in-tree:
+All third-party C dependencies are small, permissively licensed, audited, and vendored in-tree under `third_party/` so offline builds require zero package managers or network fetches. Existing C libraries are reused for parsing, serialization, hash maps, path manipulation, CLI options, and unit testing; only `facet`'s domain-specific core stays in-tree:
 
 ```text
-premap/
+facet/
 ├── Makefile
-├── include/premap.h            # Clean public C API (prepares for v2 libpremap SDK)
+├── include/facet.h            # Clean public C API (prepares for v2 libfacet SDK)
 ├── src/
 │   ├── main.c                  # CLI parsing (optparse) & orchestration
-│   ├── arena.c / arena.h       # Region/arena allocator & checked byte buffers (pm_buf_t, pm_slice_t)
+│   ├── arena.c / arena.h       # Region/arena allocator & checked byte buffers (facet_buf_t, facet_slice_t)
 │   ├── manifest.c              # Strict manifest validation & sorted-key emission (backed by yyjson + stb_ds)
 │   ├── config.c                # Unified strict schema loader (.toml/.yaml/.yml/.json) with redacted errors
 │   ├── url.c                   # Strict base_url validation, path layouts & RFC 3986 %HH encoding (paths via cwalk)
@@ -404,7 +404,7 @@ premap/
 
 ### 10.3 Memory Safety & Data Representation
 - **Arena allocation & hash maps**: Immutable run-lifetime structures (parsed config, manifest entries, resolved URLs, Aho-Corasick trie/failure tables) are allocated from arenas and freed wholesale on exit. Lookup tables (duplicate manifest key detection, flatten-collision checks, destination lookup, per-directory revved automata cache) use vendored `stb_ds.h` hash maps instead of custom hash tables.
-- **Explicit byte slices**: All file payloads, tokens, and URLs use length-delimited structs (`typedef struct { const uint8_t *ptr; size_t len; } pm_slice_t;`), guaranteeing binary safety and preventing NUL-truncation bugs.
+- **Explicit byte slices**: All file payloads, tokens, and URLs use length-delimited structs (`typedef struct { const uint8_t *ptr; size_t len; } facet_slice_t;`), guaranteeing binary safety and preventing NUL-truncation bugs.
 - **Checked arithmetic & bounded I/O**: All buffer growths and allocation size calculations use overflow-checked math (`__builtin_add_overflow` / `__builtin_mul_overflow`). Unbounded string APIs (`strcpy`, `strcat`, `sprintf`, `gets`) are forbidden.
 - **Sanitizers & Fuzzing**:
   - Full unit + integration test suite must pass with zero diagnostics under **Clang AddressSanitizer + UndefinedBehaviorSanitizer** (`-fsanitize=address,undefined -fno-omit-frame-pointer`).
@@ -413,7 +413,7 @@ premap/
 
 ### 10.4 Concurrency & Performance
 - **Lock-free parallel worker loop**: Fixed `pthread` workers (defaulting to `sysconf(_SC_NPROCESSORS_ONLN)`) claim jobs from the immutable discovered file array via C11 `atomic_fetch_add` and scan concurrently against the read-only compiled Aho-Corasick automaton with zero locks during scanning.
-- **Per-worker scratch buffers**: Each worker owns a reusable `pm_buf_t` for file reads and rewritten outputs, avoiding cross-thread heap contention.
+- **Per-worker scratch buffers**: Each worker owns a reusable `facet_buf_t` for file reads and rewritten outputs, avoiding cross-thread heap contention.
 - **Per-directory relative automata**: For revved textual assets inside nested `rev_dir` subdirectories, automata are keyed by directory relative to `rev_dir` via `stb_ds.h` (in the common flat layout, a single shared revved-asset automaton serves all revved textual assets).
 - **Performance target**: Single-pass multi-pattern scanning across a 10,000-file site with 5,000 manifest entries completes in **< 1 second** with low peak RSS.
 
@@ -428,7 +428,7 @@ premap/
 
 ## 11. Acceptance Criteria & Test Matrix
 
-1. **Identical Filename Hashes Across CDNs**: One `cdnware --relative-assets --no-rewrite-site` output fanned out by `premap` to `prod`, `dev`, and `failover` produces:
+1. **Identical Filename Hashes Across CDNs**: One `cdnware --relative-assets --no-rewrite-site` output fanned out by `facet` to `prod`, `dev`, and `failover` produces:
    - Identical filenames inside `assets-rev/` across all three targets.
    - Byte-identical binary assets across all three targets.
    - Target-specific **absolute** URLs inside every HTML, CSS, JS, JSON, SVG, and webmanifest file (both site files and revved textual assets).
@@ -439,7 +439,7 @@ premap/
    - Single-pass immunity: Replacement URLs containing source substrings never get double-rewritten.
 4. **URL Validation & Redaction Suite**: Invalid `base_url` values rejected without leaking unrelated config strings.
 5. **Atomicity Suite**: Mid-run failure leaves zero partial files in `--out` and zero mutations in `<inputDir>`.
-6. **End-to-End Pipe Contract Test**: `cdnware --relative-assets --no-rewrite-site _site | premap --manifest - --target prod --out _site-prod _site` verified with both local and external (`external_hosts` / `google_fonts`) assets.
+6. **End-to-End Pipe Contract Test**: `cdnware --relative-assets --no-rewrite-site _site | facet --manifest - --target prod --out _site-prod _site` verified with both local and external (`external_hosts` / `google_fonts`) assets.
 7. **Binary-Safety & Symlink-Escape Suite**: Files containing embedded `0x00` bytes are handled without truncation; symlinks pointing outside `<inputDir>` or `--out` and `..` path segments are rejected via `openat`/`O_NOFOLLOW`.
 8. **Memory, Concurrency & Fuzz Safety**: Full test suite passes cleanly under Clang ASan, UBSan, and TSan with zero leaks or data races; libFuzzer smoke runs on scanner, manifest, config, URL, and glob harnesses complete with zero crashes.
 
@@ -449,4 +449,4 @@ premap/
 
 - **Image/Media Transform CDN Adapters**: Configurable URL templates for Cloudflare Images, Imgix, Cloudinary (e.g., `/cdn-cgi/image/format=auto,width={w}/{path}`) and responsive `srcset` expansion.
 - **Unrevved Asset Origin Rewriting**: Optional rule to rewrite excluded local paths (`/assets/app.css.map`) to an absolute `unrevved_origin` URL.
-- **Embeddable C Library / SDK (`libpremap`)**: Package `include/premap.h` and `libpremap.a` / `libpremap.so` with a stable C ABI so Go (`cgo`), Rust (`FFI`), Python, Node.js, or other native tools can embed the manifest resolver and single-pass byte scanner directly.
+- **Embeddable C Library / SDK (`libfacet`)**: Package `include/facet.h` and `libfacet.a` / `libfacet.so` with a stable C ABI so Go (`cgo`), Rust (`FFI`), Python, Node.js, or other native tools can embed the manifest resolver and single-pass byte scanner directly.

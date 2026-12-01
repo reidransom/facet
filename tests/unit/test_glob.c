@@ -6,7 +6,7 @@
 #include <time.h>
 
 static bool match_cstr(const char *pattern, const char *subject) {
-    return pm_glob_match(pm_slice_from_cstr(pattern), pm_slice_from_cstr(subject));
+    return facet_glob_match(facet_slice_from_cstr(pattern), facet_slice_from_cstr(subject));
 }
 
 /* -------------------------------------------------------------------------
@@ -206,29 +206,29 @@ UTEST(glob, escaping_and_case_insensitivity) {
  * ------------------------------------------------------------------------- */
 
 UTEST(glob, normalize_key_and_external_urls) {
-    pm_slice_t local = pm_glob_normalize_key(pm_slice_from_cstr("/assets/images/hero.webp"));
-    ASSERT_TRUE(pm_slice_eq(local, pm_slice_from_cstr("assets/images/hero.webp")));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("**/*.webp"), local));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("assets/images/*.webp"), local));
+    facet_slice_t local = facet_glob_normalize_key(facet_slice_from_cstr("/assets/images/hero.webp"));
+    ASSERT_TRUE(facet_slice_eq(local, facet_slice_from_cstr("assets/images/hero.webp")));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("**/*.webp"), local));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("assets/images/*.webp"), local));
 
-    pm_slice_t already_rel = pm_glob_normalize_key(pm_slice_from_cstr("assets/app.css"));
-    ASSERT_TRUE(pm_slice_eq(already_rel, pm_slice_from_cstr("assets/app.css")));
+    facet_slice_t already_rel = facet_glob_normalize_key(facet_slice_from_cstr("assets/app.css"));
+    ASSERT_TRUE(facet_slice_eq(already_rel, facet_slice_from_cstr("assets/app.css")));
 
-    pm_slice_t slash_only = pm_glob_normalize_key(pm_slice_from_cstr("/"));
+    facet_slice_t slash_only = facet_glob_normalize_key(facet_slice_from_cstr("/"));
     ASSERT_EQ(slash_only.len, (size_t)0);
 
-    pm_slice_t empty = pm_glob_normalize_key(pm_slice_from_bytes(NULL, 0));
+    facet_slice_t empty = facet_glob_normalize_key(facet_slice_from_bytes(NULL, 0));
     ASSERT_EQ(empty.len, (size_t)0);
     ASSERT_TRUE(empty.ptr == NULL);
 
-    pm_slice_t ext = pm_glob_normalize_key(
-        pm_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter:wght@400,700"));
-    ASSERT_TRUE(pm_slice_eq(
+    facet_slice_t ext = facet_glob_normalize_key(
+        facet_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter:wght@400,700"));
+    ASSERT_TRUE(facet_slice_eq(
         ext,
-        pm_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter:wght@400,700")));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("https://fonts.googleapis.com/**"), ext));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("HTTPS://FONTS.GOOGLEAPIS.COM/**"), ext));
-    ASSERT_FALSE(pm_glob_match(pm_slice_from_cstr("https://cdn.example.com/**"), ext));
+        facet_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter:wght@400,700")));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("https://fonts.googleapis.com/**"), ext));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("HTTPS://FONTS.GOOGLEAPIS.COM/**"), ext));
+    ASSERT_FALSE(facet_glob_match(facet_slice_from_cstr("https://cdn.example.com/**"), ext));
 }
 
 /* -------------------------------------------------------------------------
@@ -236,7 +236,7 @@ UTEST(glob, normalize_key_and_external_urls) {
  * ------------------------------------------------------------------------- */
 
 UTEST(glob, validation_and_redaction) {
-    pm_err_t err;
+    facet_err_t err;
 
     /* Valid patterns */
     static const char *const valid[] = {
@@ -253,9 +253,9 @@ UTEST(glob, validation_and_redaction) {
         "\\*",
     };
     for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); i++) {
-        ASSERT_EQ_MSG(pm_glob_validate(pm_slice_from_cstr(valid[i]), &err),
-                      PM_OK, valid[i]);
-        ASSERT_EQ(err.code, PM_OK);
+        ASSERT_EQ_MSG(facet_glob_validate(facet_slice_from_cstr(valid[i]), &err),
+                      FACET_OK, valid[i]);
+        ASSERT_EQ(err.code, FACET_OK);
     }
 
     /* Invalid patterns containing distinctive secret sentinels */
@@ -284,32 +284,32 @@ UTEST(glob, validation_and_redaction) {
     };
 
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
-        pm_slice_t pat = pm_slice_from_cstr(invalid[i]);
-        ASSERT_EQ_MSG(pm_glob_validate(pat, &err), PM_ERR_ROUTE, invalid[i]);
-        ASSERT_EQ(err.code, PM_ERR_ROUTE);
+        facet_slice_t pat = facet_slice_from_cstr(invalid[i]);
+        ASSERT_EQ_MSG(facet_glob_validate(pat, &err), FACET_ERR_ROUTE, invalid[i]);
+        ASSERT_EQ(err.code, FACET_ERR_ROUTE);
         ASSERT_TRUE(err.msg[0] != '\0');
         ASSERT_TRUE_MSG(strstr(err.msg, "SECRET_TOKEN_XYZ") == NULL, err.msg);
-        ASSERT_FALSE(pm_glob_match(pat, pm_slice_from_cstr("SECRET_TOKEN_XYZ")));
+        ASSERT_FALSE(facet_glob_match(pat, facet_slice_from_cstr("SECRET_TOKEN_XYZ")));
     }
 
     /* Embedded NUL byte must be rejected without leaking pattern */
     const uint8_t with_nul[] = {'S', 'E', 'C', 'R', 'E', 'T', '\0', 'a'};
-    pm_slice_t nul_pat = pm_slice_from_bytes(with_nul, sizeof(with_nul));
-    ASSERT_EQ(pm_glob_validate(nul_pat, &err), PM_ERR_ROUTE);
+    facet_slice_t nul_pat = facet_slice_from_bytes(with_nul, sizeof(with_nul));
+    ASSERT_EQ(facet_glob_validate(nul_pat, &err), FACET_ERR_ROUTE);
     ASSERT_TRUE(strstr(err.msg, "SECRET") == NULL);
-    ASSERT_FALSE(pm_glob_match(nul_pat, pm_slice_from_cstr("SECRET")));
+    ASSERT_FALSE(facet_glob_match(nul_pat, facet_slice_from_cstr("SECRET")));
 
-    /* Excessive length (> PM_GLOB_MAX_PATTERN_LEN) */
-    uint8_t huge[PM_GLOB_MAX_PATTERN_LEN + 1];
+    /* Excessive length (> FACET_GLOB_MAX_PATTERN_LEN) */
+    uint8_t huge[FACET_GLOB_MAX_PATTERN_LEN + 1];
     memset(huge, 'a', sizeof(huge));
     memcpy(huge, "SECRET_HUGE", 11);
-    pm_slice_t huge_pat = pm_slice_from_bytes(huge, sizeof(huge));
-    ASSERT_EQ(pm_glob_validate(huge_pat, &err), PM_ERR_ROUTE);
+    facet_slice_t huge_pat = facet_slice_from_bytes(huge, sizeof(huge));
+    ASSERT_EQ(facet_glob_validate(huge_pat, &err), FACET_ERR_ROUTE);
     ASSERT_TRUE(strstr(err.msg, "SECRET_HUGE") == NULL);
-    ASSERT_FALSE(pm_glob_match(huge_pat, huge_pat));
+    ASSERT_FALSE(facet_glob_match(huge_pat, huge_pat));
 
     /* NULL err pointer is safe */
-    ASSERT_EQ(pm_glob_validate(pm_slice_from_cstr(""), NULL), PM_ERR_ROUTE);
+    ASSERT_EQ(facet_glob_validate(facet_slice_from_cstr(""), NULL), FACET_ERR_ROUTE);
 }
 
 /* -------------------------------------------------------------------------
@@ -318,10 +318,10 @@ UTEST(glob, validation_and_redaction) {
 
 UTEST(glob, binary_safe_subject) {
     const uint8_t subj_bytes[] = {'a', 'b', '\0', 'c', '.', 'w', 'e', 'b', 'p'};
-    pm_slice_t subj = pm_slice_from_bytes(subj_bytes, sizeof(subj_bytes));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("*.webp"), subj));
-    ASSERT_TRUE(pm_glob_match(pm_slice_from_cstr("**/*.webp"), subj));
-    ASSERT_FALSE(pm_glob_match(pm_slice_from_cstr("ab"), subj));
+    facet_slice_t subj = facet_slice_from_bytes(subj_bytes, sizeof(subj_bytes));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("*.webp"), subj));
+    ASSERT_TRUE(facet_glob_match(facet_slice_from_cstr("**/*.webp"), subj));
+    ASSERT_FALSE(facet_glob_match(facet_slice_from_cstr("ab"), subj));
 }
 
 /* -------------------------------------------------------------------------
@@ -381,10 +381,10 @@ UTEST(glob, redos_immunity) {
     mixed_pat[mp++] = 'b';
     mixed_pat[mp] = '\0';
 
-    pm_err_t err;
-    ASSERT_EQ(pm_glob_validate(pm_slice_from_cstr(star_pat), &err), PM_OK);
-    ASSERT_EQ(pm_glob_validate(pm_slice_from_cstr(dstar_pat), &err), PM_OK);
-    ASSERT_EQ(pm_glob_validate(pm_slice_from_cstr(mixed_pat), &err), PM_OK);
+    facet_err_t err;
+    ASSERT_EQ(facet_glob_validate(facet_slice_from_cstr(star_pat), &err), FACET_OK);
+    ASSERT_EQ(facet_glob_validate(facet_slice_from_cstr(dstar_pat), &err), FACET_OK);
+    ASSERT_EQ(facet_glob_validate(facet_slice_from_cstr(mixed_pat), &err), FACET_OK);
 
     struct timespec t0;
     struct timespec t1;

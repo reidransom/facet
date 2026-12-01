@@ -14,43 +14,43 @@
  * Helpers
  * ------------------------------------------------------------------------- */
 
-static bool configs_equal(const pm_config_t *a, const pm_config_t *b) {
-    if (!pm_slice_eq(a->src_dir, b->src_dir)) return false;
-    if (!pm_slice_eq(a->rev_dir, b->rev_dir)) return false;
+static bool configs_equal(const facet_config_t *a, const facet_config_t *b) {
+    if (!facet_slice_eq(a->src_dir, b->src_dir)) return false;
+    if (!facet_slice_eq(a->rev_dir, b->rev_dir)) return false;
     if (a->allow_http != b->allow_http) return false;
-    if (!pm_slice_eq(a->default_destination, b->default_destination)) return false;
+    if (!facet_slice_eq(a->default_destination, b->default_destination)) return false;
     if (a->default_dest_index != b->default_dest_index) return false;
 
     if (a->rewrite_ext_count != b->rewrite_ext_count) return false;
     for (size_t i = 0; i < a->rewrite_ext_count; i++) {
-        if (!pm_slice_eq(a->rewrite_exts[i], b->rewrite_exts[i])) return false;
+        if (!facet_slice_eq(a->rewrite_exts[i], b->rewrite_exts[i])) return false;
     }
 
     if (a->exclude_dir_count != b->exclude_dir_count) return false;
     for (size_t i = 0; i < a->exclude_dir_count; i++) {
-        if (!pm_slice_eq(a->exclude_dirs[i], b->exclude_dirs[i])) return false;
+        if (!facet_slice_eq(a->exclude_dirs[i], b->exclude_dirs[i])) return false;
     }
 
     if (a->dest_count != b->dest_count) return false;
     for (size_t i = 0; i < a->dest_count; i++) {
-        const pm_dest_t *da = &a->destinations[i];
-        const pm_dest_t *db = &b->destinations[i];
-        if (!pm_slice_eq(da->name, db->name)) return false;
-        if (!pm_slice_eq(da->base_url, db->base_url)) return false;
+        const facet_dest_t *da = &a->destinations[i];
+        const facet_dest_t *db = &b->destinations[i];
+        if (!facet_slice_eq(da->name, db->name)) return false;
+        if (!facet_slice_eq(da->base_url, db->base_url)) return false;
         if (da->path_layout != db->path_layout) return false;
-        if (!pm_slice_eq(da->strip_prefix, db->strip_prefix)) return false;
+        if (!facet_slice_eq(da->strip_prefix, db->strip_prefix)) return false;
         if (da->encode_paths != db->encode_paths) return false;
     }
 
     if (a->route_count != b->route_count) return false;
     for (size_t i = 0; i < a->route_count; i++) {
-        const pm_route_t *ra = &a->routes[i];
-        const pm_route_t *rb = &b->routes[i];
-        if (!pm_slice_eq(ra->destination, rb->destination)) return false;
+        const facet_route_t *ra = &a->routes[i];
+        const facet_route_t *rb = &b->routes[i];
+        if (!facet_slice_eq(ra->destination, rb->destination)) return false;
         if (ra->dest_index != rb->dest_index) return false;
         if (ra->pattern_count != rb->pattern_count) return false;
         for (size_t j = 0; j < ra->pattern_count; j++) {
-            if (!pm_slice_eq(ra->patterns[j], rb->patterns[j])) return false;
+            if (!facet_slice_eq(ra->patterns[j], rb->patterns[j])) return false;
         }
     }
 
@@ -254,25 +254,25 @@ UTEST(config, prd_schema_equivalence_toml_yaml_json) {
     static const char *const target_names[] = {NULL, "prod", "dev", "failover"};
 
     for (size_t t = 0; t < sizeof(target_names) / sizeof(target_names[0]); t++) {
-        pm_cli_overrides_t cli;
+        facet_cli_overrides_t cli;
         memset(&cli, 0, sizeof(cli));
         cli.target_name = target_names[t];
 
-        pm_arena_t arena;
-        pm_arena_init(&arena, 0);
+        facet_arena_t arena;
+        facet_arena_init(&arena, 0);
 
-        pm_config_t cfg_toml, cfg_yaml, cfg_json;
-        pm_err_t err;
+        facet_config_t cfg_toml, cfg_yaml, cfg_json;
+        facet_err_t err;
 
-        ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(PRD_TOML), PM_CFG_FMT_TOML,
-                                        "premap.toml", &cli, &arena, &cfg_toml, &err),
-                  PM_OK);
-        ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(PRD_YAML), PM_CFG_FMT_YAML,
-                                        "premap.yaml", &cli, &arena, &cfg_yaml, &err),
-                  PM_OK);
-        ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(PRD_JSON), PM_CFG_FMT_JSON,
-                                        "premap.json", &cli, &arena, &cfg_json, &err),
-                  PM_OK);
+        ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(PRD_TOML), FACET_CFG_FMT_TOML,
+                                        "facet.toml", &cli, &arena, &cfg_toml, &err),
+                  FACET_OK);
+        ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(PRD_YAML), FACET_CFG_FMT_YAML,
+                                        "facet.yaml", &cli, &arena, &cfg_yaml, &err),
+                  FACET_OK);
+        ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(PRD_JSON), FACET_CFG_FMT_JSON,
+                                        "facet.json", &cli, &arena, &cfg_json, &err),
+                  FACET_OK);
 
         ASSERT_TRUE(configs_equal(&cfg_toml, &cfg_yaml));
         ASSERT_TRUE(configs_equal(&cfg_toml, &cfg_json));
@@ -283,24 +283,24 @@ UTEST(config, prd_schema_equivalence_toml_yaml_json) {
         ASSERT_EQ(cfg_toml.default_dest_index, (size_t)0);
         ASSERT_EQ(cfg_toml.routes[0].dest_index, (size_t)1);
         ASSERT_EQ(cfg_toml.routes[1].dest_index, (size_t)2);
-        ASSERT_EQ(cfg_toml.destinations[0].path_layout, PM_LAYOUT_FLATTEN);
-        ASSERT_EQ(cfg_toml.destinations[1].path_layout, PM_LAYOUT_STRIP_PREFIX);
-        ASSERT_TRUE(pm_slice_eq(cfg_toml.destinations[1].strip_prefix,
-                                pm_slice_from_cstr("/assets-rev/")));
+        ASSERT_EQ(cfg_toml.destinations[0].path_layout, FACET_LAYOUT_FLATTEN);
+        ASSERT_EQ(cfg_toml.destinations[1].path_layout, FACET_LAYOUT_STRIP_PREFIX);
+        ASSERT_TRUE(facet_slice_eq(cfg_toml.destinations[1].strip_prefix,
+                                facet_slice_from_cstr("/assets-rev/")));
 
         if (target_names[t] != NULL && strcmp(target_names[t], "dev") == 0) {
-            ASSERT_TRUE(pm_slice_eq(cfg_toml.destinations[0].base_url,
-                                    pm_slice_from_cstr("https://cdn-dev.example.com/site/dev/assets-rev/")));
-            ASSERT_TRUE(pm_slice_eq(cfg_toml.destinations[1].base_url,
-                                    pm_slice_from_cstr("https://media-dev.example.com/site/dev/")));
+            ASSERT_TRUE(facet_slice_eq(cfg_toml.destinations[0].base_url,
+                                    facet_slice_from_cstr("https://cdn-dev.example.com/site/dev/assets-rev/")));
+            ASSERT_TRUE(facet_slice_eq(cfg_toml.destinations[1].base_url,
+                                    facet_slice_from_cstr("https://media-dev.example.com/site/dev/")));
         } else if (target_names[t] != NULL && strcmp(target_names[t], "failover") == 0) {
-            ASSERT_TRUE(pm_slice_eq(cfg_toml.destinations[0].base_url,
-                                    pm_slice_from_cstr("https://backup-cdn.example.net/site/prod/assets-rev/")));
-            ASSERT_TRUE(pm_slice_eq(cfg_toml.destinations[1].base_url,
-                                    pm_slice_from_cstr("https://backup-cdn.example.net/site/prod/media/")));
+            ASSERT_TRUE(facet_slice_eq(cfg_toml.destinations[0].base_url,
+                                    facet_slice_from_cstr("https://backup-cdn.example.net/site/prod/assets-rev/")));
+            ASSERT_TRUE(facet_slice_eq(cfg_toml.destinations[1].base_url,
+                                    facet_slice_from_cstr("https://backup-cdn.example.net/site/prod/media/")));
         }
 
-        pm_arena_destroy(&arena);
+        facet_arena_destroy(&arena);
     }
 }
 
@@ -309,82 +309,82 @@ UTEST(config, prd_schema_equivalence_toml_yaml_json) {
  * ------------------------------------------------------------------------- */
 
 UTEST(config, autodiscovery_priority_and_disable) {
-    char tmpdir[] = "/tmp/premap_cfg_test_XXXXXX";
+    char tmpdir[] = "/tmp/facet_cfg_test_XXXXXX";
     ASSERT_TRUE(mkdtemp(tmpdir) != NULL);
 
-    pm_buf_t found;
-    pm_buf_init(&found);
+    facet_buf_t found;
+    facet_buf_init(&found);
 
     /* Empty directory: nothing discovered. */
-    ASSERT_FALSE(pm_config_discover(tmpdir, &found));
+    ASSERT_FALSE(facet_config_discover(tmpdir, &found));
     ASSERT_EQ(found.len, (size_t)0);
 
     char p_project[256], p_json[256], p_yml[256], p_yaml[256], p_toml[256];
     (void)snprintf(p_project, sizeof(p_project), "%s/project.toml", tmpdir);
-    (void)snprintf(p_json, sizeof(p_json), "%s/premap.json", tmpdir);
-    (void)snprintf(p_yml, sizeof(p_yml), "%s/premap.yml", tmpdir);
-    (void)snprintf(p_yaml, sizeof(p_yaml), "%s/premap.yaml", tmpdir);
-    (void)snprintf(p_toml, sizeof(p_toml), "%s/premap.toml", tmpdir);
+    (void)snprintf(p_json, sizeof(p_json), "%s/facet.json", tmpdir);
+    (void)snprintf(p_yml, sizeof(p_yml), "%s/facet.yml", tmpdir);
+    (void)snprintf(p_yaml, sizeof(p_yaml), "%s/facet.yaml", tmpdir);
+    (void)snprintf(p_toml, sizeof(p_toml), "%s/facet.toml", tmpdir);
 
-    /* 0. project.toml discovered when no premap.* config exists */
+    /* 0. project.toml discovered when no facet.* config exists */
     ASSERT_TRUE(write_text_file(
         p_project,
         "[takeoff.default]\ncdn_base_url = \"https://cdn.example.com/site/prod/assets-rev/\"\n"));
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_project);
 
-    /* 1. premap.json beats project.toml */
+    /* 1. facet.json beats project.toml */
     ASSERT_TRUE(write_text_file(p_json, PRD_JSON));
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_json);
 
-    /* 2. premap.yml beats premap.json */
+    /* 2. facet.yml beats facet.json */
     ASSERT_TRUE(write_text_file(p_yml, PRD_YAML));
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_yml);
 
-    /* 3. premap.yaml beats premap.yml */
+    /* 3. facet.yaml beats facet.yml */
     ASSERT_TRUE(write_text_file(p_yaml, PRD_YAML));
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_yaml);
 
-    /* 4. Directory named premap.toml is NOT a regular file -> still premap.yaml */
+    /* 4. Directory named facet.toml is NOT a regular file -> still facet.yaml */
     ASSERT_EQ(mkdir(p_toml, 0700), 0);
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_yaml);
     ASSERT_EQ(rmdir(p_toml), 0);
 
-    /* 5. Regular file premap.toml beats all */
+    /* 5. Regular file facet.toml beats all */
     ASSERT_TRUE(write_text_file(p_toml, PRD_TOML));
-    ASSERT_TRUE(pm_config_discover(tmpdir, &found));
+    ASSERT_TRUE(facet_config_discover(tmpdir, &found));
     ASSERT_STREQ((const char *)found.data, p_toml);
 
-    /* Test pm_config_load in tmpdir: auto-discovery vs --config - */
+    /* Test facet_config_load in tmpdir: auto-discovery vs --config - */
     char old_cwd[512];
     ASSERT_TRUE(getcwd(old_cwd, sizeof(old_cwd)) != NULL);
     ASSERT_EQ(chdir(tmpdir), 0);
 
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_config_t cfg;
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_config_t cfg;
+    facet_err_t err;
 
-    /* Auto-discovers premap.toml */
-    ASSERT_EQ(pm_config_load(NULL, &arena, &cfg, &err), PM_OK);
+    /* Auto-discovers facet.toml */
+    ASSERT_EQ(facet_config_load(NULL, &arena, &cfg, &err), FACET_OK);
     ASSERT_EQ(cfg.dest_count, (size_t)3);
-    ASSERT_TRUE(pm_slice_eq(cfg.default_destination, pm_slice_from_cstr("static")));
+    ASSERT_TRUE(facet_slice_eq(cfg.default_destination, facet_slice_from_cstr("static")));
 
     /* --config - disables discovery and synthesizes from --cdn */
-    pm_cli_overrides_t cli;
+    facet_cli_overrides_t cli;
     memset(&cli, 0, sizeof(cli));
     cli.config_path = "-";
     cli.cdn_url = "https://zero.example.com/flat/";
-    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_OK);
+    ASSERT_EQ(facet_config_load(&cli, &arena, &cfg, &err), FACET_OK);
     ASSERT_EQ(cfg.dest_count, (size_t)1);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].name, pm_slice_from_cstr("default")));
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://zero.example.com/flat/")));
-    ASSERT_EQ(cfg.destinations[0].path_layout, PM_LAYOUT_FLATTEN);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].name, facet_slice_from_cstr("default")));
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://zero.example.com/flat/")));
+    ASSERT_EQ(cfg.destinations[0].path_layout, FACET_LAYOUT_FLATTEN);
     ASSERT_TRUE(cfg.destinations[0].encode_paths);
     ASSERT_EQ(cfg.default_dest_index, (size_t)0);
     ASSERT_EQ(cfg.route_count, (size_t)0);
@@ -392,12 +392,12 @@ UTEST(config, autodiscovery_priority_and_disable) {
     /* --config - without --cdn fails fast */
     memset(&cli, 0, sizeof(cli));
     cli.config_path = "-";
-    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_ERR_CONFIG);
+    ASSERT_EQ(facet_config_load(&cli, &arena, &cfg, &err), FACET_ERR_CONFIG);
 
     /* Explicit --config with unsupported extension fails fast */
     memset(&cli, 0, sizeof(cli));
-    cli.config_path = "premap.ini";
-    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_ERR_CONFIG);
+    cli.config_path = "facet.ini";
+    ASSERT_EQ(facet_config_load(&cli, &arena, &cfg, &err), FACET_ERR_CONFIG);
 
     ASSERT_EQ(chdir(old_cwd), 0);
 
@@ -408,8 +408,8 @@ UTEST(config, autodiscovery_priority_and_disable) {
     (void)unlink(p_json);
     (void)unlink(p_project);
     (void)rmdir(tmpdir);
-    pm_buf_free(&found);
-    pm_arena_destroy(&arena);
+    facet_buf_free(&found);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -444,51 +444,51 @@ UTEST(config, target_isolation_and_cli_overrides) {
         "[targets.prod.destinations.main]\n"
         "base_url = \"https://prod.example.com/v1/\"\n";
 
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_config_t cfg;
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_config_t cfg;
+    facet_err_t err;
 
     /* 1. --target prod is completely isolated from targets.dev */
-    pm_cli_overrides_t cli;
+    facet_cli_overrides_t cli;
     memset(&cli, 0, sizeof(cli));
     cli.target_name = "prod";
 
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(toml), PM_CFG_FMT_TOML,
-                                    "premap.toml", &cli, &arena, &cfg, &err),
-              PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.src_dir, pm_slice_from_cstr("top-src")));
-    ASSERT_TRUE(pm_slice_eq(cfg.rev_dir, pm_slice_from_cstr("top-rev")));
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(toml), FACET_CFG_FMT_TOML,
+                                    "facet.toml", &cli, &arena, &cfg, &err),
+              FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.src_dir, facet_slice_from_cstr("top-src")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rev_dir, facet_slice_from_cstr("top-rev")));
     ASSERT_FALSE(cfg.allow_http);
     ASSERT_EQ(cfg.dest_count, (size_t)1);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].name, pm_slice_from_cstr("main")));
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://prod.example.com/v1/")));
-    ASSERT_EQ(cfg.destinations[0].path_layout, PM_LAYOUT_STRIP_PREFIX);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].name, facet_slice_from_cstr("main")));
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://prod.example.com/v1/")));
+    ASSERT_EQ(cfg.destinations[0].path_layout, FACET_LAYOUT_STRIP_PREFIX);
     ASSERT_FALSE(cfg.destinations[0].encode_paths);
     ASSERT_EQ(cfg.route_count, (size_t)0);
     ASSERT_EQ(cfg.rewrite_ext_count, (size_t)2);
-    ASSERT_TRUE(pm_slice_eq(cfg.rewrite_exts[0], pm_slice_from_cstr(".css")));
-    ASSERT_TRUE(pm_slice_eq(cfg.rewrite_exts[1], pm_slice_from_cstr(".html")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rewrite_exts[0], facet_slice_from_cstr(".css")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rewrite_exts[1], facet_slice_from_cstr(".html")));
 
     /* 2. --target dev activates dev-only http URL, src_dir, destination, and route */
     cli.target_name = "dev";
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(toml), PM_CFG_FMT_TOML,
-                                    "premap.toml", &cli, &arena, &cfg, &err),
-              PM_OK);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(toml), FACET_CFG_FMT_TOML,
+                                    "facet.toml", &cli, &arena, &cfg, &err),
+              FACET_OK);
     ASSERT_TRUE(cfg.allow_http);
-    ASSERT_TRUE(pm_slice_eq(cfg.src_dir, pm_slice_from_cstr("dev-src")));
+    ASSERT_TRUE(facet_slice_eq(cfg.src_dir, facet_slice_from_cstr("dev-src")));
     ASSERT_EQ(cfg.dest_count, (size_t)2);
-    ASSERT_TRUE(pm_slice_eq(cfg.default_destination, pm_slice_from_cstr("local")));
+    ASSERT_TRUE(facet_slice_eq(cfg.default_destination, facet_slice_from_cstr("local")));
     ASSERT_EQ(cfg.default_dest_index, (size_t)1);
     ASSERT_EQ(cfg.route_count, (size_t)1);
     ASSERT_EQ(cfg.routes[0].dest_index, (size_t)1);
 
     /* 3. Unknown --target fails fast */
     cli.target_name = "staging";
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(toml), PM_CFG_FMT_TOML,
-                                    "premap.toml", &cli, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(toml), FACET_CFG_FMT_TOML,
+                                    "facet.toml", &cli, &arena, &cfg, &err),
+              FACET_ERR_CONFIG);
 
     /* 4. CLI overrides beat both target and top-level */
     const char *cli_exts[] = {"HTML", ".MJS"};
@@ -502,25 +502,25 @@ UTEST(config, target_isolation_and_cli_overrides) {
     cli.exclude_dirs = cli_excludes;
     cli.exclude_dir_count = 2;
     cli.has_path_layout = true;
-    cli.path_layout = PM_LAYOUT_FLATTEN;
+    cli.path_layout = FACET_LAYOUT_FLATTEN;
     cli.allow_http = true;
 
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_cstr(toml), PM_CFG_FMT_TOML,
-                                    "premap.toml", &cli, &arena, &cfg, &err),
-              PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.src_dir, pm_slice_from_cstr("custom/src")));
-    ASSERT_TRUE(pm_slice_eq(cfg.rev_dir, pm_slice_from_cstr("custom/rev")));
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_cstr(toml), FACET_CFG_FMT_TOML,
+                                    "facet.toml", &cli, &arena, &cfg, &err),
+              FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.src_dir, facet_slice_from_cstr("custom/src")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rev_dir, facet_slice_from_cstr("custom/rev")));
     ASSERT_TRUE(cfg.allow_http);
     ASSERT_EQ(cfg.rewrite_ext_count, (size_t)2);
-    ASSERT_TRUE(pm_slice_eq(cfg.rewrite_exts[0], pm_slice_from_cstr(".html")));
-    ASSERT_TRUE(pm_slice_eq(cfg.rewrite_exts[1], pm_slice_from_cstr(".mjs")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rewrite_exts[0], facet_slice_from_cstr(".html")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rewrite_exts[1], facet_slice_from_cstr(".mjs")));
     ASSERT_EQ(cfg.exclude_dir_count, (size_t)2);
-    ASSERT_TRUE(pm_slice_eq(cfg.exclude_dirs[0], pm_slice_from_cstr("vendor/cache")));
-    ASSERT_TRUE(pm_slice_eq(cfg.exclude_dirs[1], pm_slice_from_cstr("drafts")));
-    ASSERT_EQ(cfg.destinations[0].path_layout, PM_LAYOUT_FLATTEN);
+    ASSERT_TRUE(facet_slice_eq(cfg.exclude_dirs[0], facet_slice_from_cstr("vendor/cache")));
+    ASSERT_TRUE(facet_slice_eq(cfg.exclude_dirs[1], facet_slice_from_cstr("drafts")));
+    ASSERT_EQ(cfg.destinations[0].path_layout, FACET_LAYOUT_FLATTEN);
     ASSERT_EQ(cfg.destinations[0].strip_prefix.len, (size_t)0);
 
-    pm_arena_destroy(&arena);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -529,110 +529,110 @@ UTEST(config, target_isolation_and_cli_overrides) {
 
 UTEST(config, strict_schema_and_validation_rejections) {
     struct bad_case {
-        pm_config_format_t fmt;
+        facet_config_format_t fmt;
         const char *text;
-        pm_status_t expected;
+        facet_status_t expected;
     };
 
     static const struct bad_case cases[] = {
         /* Unknown keys */
-        {PM_CFG_FMT_TOML, "unknown = 1\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "unknown: 1\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"unknown\": 1}", PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML, "[destinations.a]\nbase_url = \"https://a.com/\"\nfoo = true\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "destinations:\n  a:\n    base_url: https://a.com/\n    foo: true\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"destinations\":{\"a\":{\"base_url\":\"https://a.com/\",\"foo\":true}}}", PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML, "[[routes]]\nmatch = [\"*\"]\ndestination = \"a\"\nextra = 1\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "targets:\n  prod:\n    targets: {}\n", PM_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "unknown = 1\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "unknown: 1\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"unknown\": 1}", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "[destinations.a]\nbase_url = \"https://a.com/\"\nfoo = true\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "destinations:\n  a:\n    base_url: https://a.com/\n    foo: true\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"destinations\":{\"a\":{\"base_url\":\"https://a.com/\",\"foo\":true}}}", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "[[routes]]\nmatch = [\"*\"]\ndestination = \"a\"\nextra = 1\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "targets:\n  prod:\n    targets: {}\n", FACET_ERR_CONFIG},
 
         /* Wrong types */
-        {PM_CFG_FMT_TOML, "allow_http = \"true\"\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "allow_http: \"true\"\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "allow_http: yes\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "src_dir: 123\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "src_dir: true\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "src_dir: null\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"allow_http\": \"true\"}", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"rewrite_extensions\": \".css\"}", PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML, "rewrite_extensions = [1, 2]\n", PM_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "allow_http = \"true\"\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "allow_http: \"true\"\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "allow_http: yes\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "src_dir: 123\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "src_dir: true\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "src_dir: null\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"allow_http\": \"true\"}", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"rewrite_extensions\": \".css\"}", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "rewrite_extensions = [1, 2]\n", FACET_ERR_CONFIG},
 
         /* Duplicate keys */
-        {PM_CFG_FMT_TOML, "src_dir = \"a\"\nsrc_dir = \"b\"\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "src_dir: a\nsrc_dir: b\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"src_dir\": \"a\", \"src_dir\": \"b\"}", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "destinations:\n  a:\n    base_url: https://a.com/\n    base_url: https://b.com/\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON, "{\"destinations\":{\"a\":{\"base_url\":\"https://a.com/\",\"base_url\":\"https://b.com/\"}}}", PM_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML, "src_dir = \"a\"\nsrc_dir = \"b\"\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "src_dir: a\nsrc_dir: b\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"src_dir\": \"a\", \"src_dir\": \"b\"}", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "destinations:\n  a:\n    base_url: https://a.com/\n    base_url: https://b.com/\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON, "{\"destinations\":{\"a\":{\"base_url\":\"https://a.com/\",\"base_url\":\"https://b.com/\"}}}", FACET_ERR_CONFIG},
 
         /* YAML safety: anchors, aliases, non-scalar keys, multi-doc */
-        {PM_CFG_FMT_YAML, "a: &anc\n  x: 1\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "destinations:\n  a: &d\n    base_url: https://a.com/\n  b: *d\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "[a, b]: value\n", PM_ERR_CONFIG},
-        {PM_CFG_FMT_YAML, "---\ndefault_destination: a\ndestinations:\n  a:\n    base_url: https://a.com/\n---\nsrc_dir: b\n", PM_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "a: &anc\n  x: 1\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "destinations:\n  a: &d\n    base_url: https://a.com/\n  b: *d\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "[a, b]: value\n", FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_YAML, "---\ndefault_destination: a\ndestinations:\n  a:\n    base_url: https://a.com/\n---\nsrc_dir: b\n", FACET_ERR_CONFIG},
 
         /* Undefined destination references */
-        {PM_CFG_FMT_TOML,
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"missing\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n",
-         PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n"
          "[[routes]]\nmatch = [\"**/*.png\"]\ndestination = \"nope\"\n",
-         PM_ERR_CONFIG},
+         FACET_ERR_CONFIG},
 
         /* Invalid glob & empty match */
-        {PM_CFG_FMT_TOML,
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n"
          "[[routes]]\nmatch = [\"[unclosed\"]\ndestination = \"a\"\n",
-         PM_ERR_ROUTE},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_ROUTE},
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n"
          "[[routes]]\nmatch = []\ndestination = \"a\"\n",
-         PM_ERR_CONFIG},
+         FACET_ERR_CONFIG},
 
         /* Missing base_url / invalid base_url / missing strip_prefix */
-        {PM_CFG_FMT_TOML,
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\npath_layout = \"flatten\"\n",
-         PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"http://a.com/\"\n",
-         PM_ERR_URL},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_URL},
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\npath_layout = \"strip_prefix\"\n",
-         PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML,
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\npath_layout = \"flatten\"\nstrip_prefix = \"/x/\"\n",
-         PM_ERR_CONFIG},
+         FACET_ERR_CONFIG},
 
         /* Invalid directory paths (absolute / traversal) */
-        {PM_CFG_FMT_TOML,
+        {FACET_CFG_FMT_TOML,
          "src_dir = \"/etc/passwd\"\n"
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n",
-         PM_ERR_CONFIG},
-        {PM_CFG_FMT_TOML,
+         FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_TOML,
          "rev_dir = \"../escape\"\n"
          "default_destination = \"a\"\n"
          "[destinations.a]\nbase_url = \"https://a.com/\"\n",
-         PM_ERR_CONFIG},
-        {PM_CFG_FMT_JSON,
+         FACET_ERR_CONFIG},
+        {FACET_CFG_FMT_JSON,
          "{\"src_dir\":\"assets/../../etc\",\"default_destination\":\"a\",\"destinations\":{\"a\":{\"base_url\":\"https://a.com/\"}}}",
-         PM_ERR_CONFIG},
+         FACET_ERR_CONFIG},
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        pm_arena_t arena;
-        pm_arena_init(&arena, 0);
-        pm_config_t cfg;
-        pm_err_t err;
+        facet_arena_t arena;
+        facet_arena_init(&arena, 0);
+        facet_config_t cfg;
+        facet_err_t err;
 
-        pm_status_t st = pm_config_parse_bytes(pm_slice_from_cstr(cases[i].text),
+        facet_status_t st = facet_config_parse_bytes(facet_slice_from_cstr(cases[i].text),
                                                cases[i].fmt,
                                                "test_cfg",
                                                NULL,
@@ -640,9 +640,9 @@ UTEST(config, strict_schema_and_validation_rejections) {
                                                &cfg,
                                                &err);
         ASSERT_EQ_MSG(st, cases[i].expected, cases[i].text);
-        ASSERT_NE(err.code, PM_OK);
+        ASSERT_NE(err.code, FACET_OK);
         ASSERT_TRUE(err.msg[0] != '\0');
-        pm_arena_destroy(&arena);
+        facet_arena_destroy(&arena);
     }
 }
 
@@ -652,105 +652,105 @@ UTEST(config, strict_schema_and_validation_rejections) {
 
 UTEST(config, secret_redaction_canary_never_leaks) {
     struct redaction_case {
-        pm_config_format_t fmt;
+        facet_config_format_t fmt;
         const char *label;
         const char *payload;
     };
 
     static const struct redaction_case cases[] = {
         /* TOML */
-        {PM_CFG_FMT_TOML, "toml unknown key value",
+        {FACET_CFG_FMT_TOML, "toml unknown key value",
          "api_secret = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml unknown key name",
+        {FACET_CFG_FMT_TOML, "toml unknown key name",
          CANARY " = \"foo\"\n"},
-        {PM_CFG_FMT_TOML, "toml unrelated table",
+        {FACET_CFG_FMT_TOML, "toml unrelated table",
          "[aws_credentials]\nsecret_key = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml unknown dest key",
+        {FACET_CFG_FMT_TOML, "toml unknown dest key",
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\n" CANARY " = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml invalid base_url with userinfo",
+        {FACET_CFG_FMT_TOML, "toml invalid base_url with userinfo",
          "default_destination = \"static\"\n"
          "[destinations.static]\nbase_url = \"https://user:" CANARY "@cdn.example.com/a/\"\n"},
-        {PM_CFG_FMT_TOML, "toml invalid base_url with query",
+        {FACET_CFG_FMT_TOML, "toml invalid base_url with query",
          "default_destination = \"static\"\n"
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/?token=" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml wrong type bool",
+        {FACET_CFG_FMT_TOML, "toml wrong type bool",
          "allow_http = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml invalid path_layout",
+        {FACET_CFG_FMT_TOML, "toml invalid path_layout",
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\npath_layout = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml undefined default_destination",
+        {FACET_CFG_FMT_TOML, "toml undefined default_destination",
          "default_destination = \"" CANARY "\"\n"
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\n"},
-        {PM_CFG_FMT_TOML, "toml undefined route destination",
+        {FACET_CFG_FMT_TOML, "toml undefined route destination",
          "default_destination = \"static\"\n"
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\n"
          "[[routes]]\nmatch = [\"**/*.png\"]\ndestination = \"" CANARY "\"\n"},
-        {PM_CFG_FMT_TOML, "toml invalid glob",
+        {FACET_CFG_FMT_TOML, "toml invalid glob",
          "default_destination = \"static\"\n"
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\n"
          "[[routes]]\nmatch = [\"[" CANARY "\"]\ndestination = \"static\"\n"},
-        {PM_CFG_FMT_TOML, "toml invalid src_dir",
+        {FACET_CFG_FMT_TOML, "toml invalid src_dir",
          "src_dir = \"/" CANARY "\"\n"
          "default_destination = \"static\"\n"
          "[destinations.static]\nbase_url = \"https://cdn.example.com/a/\"\n"},
-        {PM_CFG_FMT_TOML, "toml syntax error near secret",
+        {FACET_CFG_FMT_TOML, "toml syntax error near secret",
          "src_dir = \"" CANARY "\n"},
 
         /* YAML */
-        {PM_CFG_FMT_YAML, "yaml unknown key value",
+        {FACET_CFG_FMT_YAML, "yaml unknown key value",
          "api_secret: " CANARY "\n"},
-        {PM_CFG_FMT_YAML, "yaml unknown key name",
+        {FACET_CFG_FMT_YAML, "yaml unknown key name",
          CANARY ": value\n"},
-        {PM_CFG_FMT_YAML, "yaml unrelated table",
+        {FACET_CFG_FMT_YAML, "yaml unrelated table",
          "credentials:\n  token: " CANARY "\n"},
-        {PM_CFG_FMT_YAML, "yaml invalid base_url",
+        {FACET_CFG_FMT_YAML, "yaml invalid base_url",
          "default_destination: static\n"
          "destinations:\n  static:\n    base_url: http://" CANARY "@cdn.example.com/a/\n"},
-        {PM_CFG_FMT_YAML, "yaml wrong type bool",
+        {FACET_CFG_FMT_YAML, "yaml wrong type bool",
          "allow_http: " CANARY "\n"},
-        {PM_CFG_FMT_YAML, "yaml invalid path_layout",
+        {FACET_CFG_FMT_YAML, "yaml invalid path_layout",
          "destinations:\n  static:\n    base_url: https://cdn.example.com/a/\n    path_layout: " CANARY "\n"},
-        {PM_CFG_FMT_YAML, "yaml anchor with secret",
+        {FACET_CFG_FMT_YAML, "yaml anchor with secret",
          "src_dir: &" CANARY " assets\n"},
-        {PM_CFG_FMT_YAML, "yaml syntax error near secret",
+        {FACET_CFG_FMT_YAML, "yaml syntax error near secret",
          "src_dir: [" CANARY "\n"},
 
         /* JSON */
-        {PM_CFG_FMT_JSON, "json unknown key value",
+        {FACET_CFG_FMT_JSON, "json unknown key value",
          "{\"api_secret\": \"" CANARY "\"}"},
-        {PM_CFG_FMT_JSON, "json unknown key name",
+        {FACET_CFG_FMT_JSON, "json unknown key name",
          "{\"" CANARY "\": \"value\"}"},
-        {PM_CFG_FMT_JSON, "json unrelated object",
+        {FACET_CFG_FMT_JSON, "json unrelated object",
          "{\"credentials\": {\"token\": \"" CANARY "\"}}"},
-        {PM_CFG_FMT_JSON, "json invalid base_url",
+        {FACET_CFG_FMT_JSON, "json invalid base_url",
          "{\"default_destination\":\"s\",\"destinations\":{\"s\":{\"base_url\":\"https://cdn.example.com/" CANARY "#frag\"}}}"},
-        {PM_CFG_FMT_JSON, "json wrong type bool",
+        {FACET_CFG_FMT_JSON, "json wrong type bool",
          "{\"allow_http\": \"" CANARY "\"}"},
-        {PM_CFG_FMT_JSON, "json invalid path_layout",
+        {FACET_CFG_FMT_JSON, "json invalid path_layout",
          "{\"destinations\":{\"s\":{\"base_url\":\"https://cdn.example.com/a/\",\"path_layout\":\"" CANARY "\"}}}"},
-        {PM_CFG_FMT_JSON, "json undefined destination",
+        {FACET_CFG_FMT_JSON, "json undefined destination",
          "{\"default_destination\":\"" CANARY "\",\"destinations\":{\"s\":{\"base_url\":\"https://cdn.example.com/a/\"}}}"},
-        {PM_CFG_FMT_JSON, "json syntax error near secret",
+        {FACET_CFG_FMT_JSON, "json syntax error near secret",
          "{\"src_dir\": \"" CANARY "\", }"},
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        pm_arena_t arena;
-        pm_arena_init(&arena, 0);
-        pm_config_t cfg;
-        pm_err_t err;
+        facet_arena_t arena;
+        facet_arena_init(&arena, 0);
+        facet_config_t cfg;
+        facet_err_t err;
 
-        pm_status_t st = pm_config_parse_bytes(pm_slice_from_cstr(cases[i].payload),
+        facet_status_t st = facet_config_parse_bytes(facet_slice_from_cstr(cases[i].payload),
                                                cases[i].fmt,
                                                "secret_test.cfg",
                                                NULL,
                                                &arena,
                                                &cfg,
                                                &err);
-        ASSERT_NE_MSG(st, PM_OK, cases[i].label);
-        ASSERT_NE_MSG(err.code, PM_OK, cases[i].label);
+        ASSERT_NE_MSG(st, FACET_OK, cases[i].label);
+        ASSERT_NE_MSG(err.code, FACET_OK, cases[i].label);
         ASSERT_TRUE_MSG(err.msg[0] != '\0', cases[i].label);
         ASSERT_TRUE_MSG(strstr(err.msg, CANARY) == NULL, err.msg);
-        pm_arena_destroy(&arena);
+        facet_arena_destroy(&arena);
     }
 }
 
@@ -759,25 +759,25 @@ UTEST(config, invalid_utf8_and_embedded_nul_rejected) {
     const uint8_t json_nul[] = "{\"src_dir\":\"a\\u0000b\"}";
     const uint8_t toml_nul[] = {'s', 'r', 'c', '_', 'd', 'i', 'r', '=', '"', 'a', 0x00u, 'b', '"'};
 
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_config_t cfg;
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_config_t cfg;
+    facet_err_t err;
 
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_bytes(bad_utf8, sizeof(bad_utf8)),
-                                    PM_CFG_FMT_TOML, "bad.toml", NULL, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_bytes(bad_utf8, sizeof(bad_utf8)),
-                                    PM_CFG_FMT_YAML, "bad.yaml", NULL, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_bytes(json_nul, sizeof(json_nul) - 1),
-                                    PM_CFG_FMT_JSON, "bad.json", NULL, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
-    ASSERT_EQ(pm_config_parse_bytes(pm_slice_from_bytes(toml_nul, sizeof(toml_nul)),
-                                    PM_CFG_FMT_TOML, "bad.toml", NULL, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_bytes(bad_utf8, sizeof(bad_utf8)),
+                                    FACET_CFG_FMT_TOML, "bad.toml", NULL, &arena, &cfg, &err),
+              FACET_ERR_CONFIG);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_bytes(bad_utf8, sizeof(bad_utf8)),
+                                    FACET_CFG_FMT_YAML, "bad.yaml", NULL, &arena, &cfg, &err),
+              FACET_ERR_CONFIG);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_bytes(json_nul, sizeof(json_nul) - 1),
+                                    FACET_CFG_FMT_JSON, "bad.json", NULL, &arena, &cfg, &err),
+              FACET_ERR_CONFIG);
+    ASSERT_EQ(facet_config_parse_bytes(facet_slice_from_bytes(toml_nul, sizeof(toml_nul)),
+                                    FACET_CFG_FMT_TOML, "bad.toml", NULL, &arena, &cfg, &err),
+              FACET_ERR_CONFIG);
 
-    pm_arena_destroy(&arena);
+    facet_arena_destroy(&arena);
 }
 
 UTEST(config, project_toml_loading_and_redaction) {
@@ -809,50 +809,50 @@ UTEST(config, project_toml_loading_and_redaction) {
         "api_url = \"https://mail.r2ware.dev\"\n"
         "secret = \"" CANARY "\"\n";
 
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_config_t cfg;
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_config_t cfg;
+    facet_err_t err;
 
     /* 1. Default target (no --target) selects [takeoff.default] and [cdnware] src/dest */
-    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+    ASSERT_EQ(facet_config_parse_project_bytes(facet_slice_from_cstr(proj), "project.toml",
                                             NULL, &arena, &cfg, &err),
-              PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.src_dir, pm_slice_from_cstr("static-src")));
-    ASSERT_TRUE(pm_slice_eq(cfg.rev_dir, pm_slice_from_cstr("static-rev")));
+              FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.src_dir, facet_slice_from_cstr("static-src")));
+    ASSERT_TRUE(facet_slice_eq(cfg.rev_dir, facet_slice_from_cstr("static-rev")));
     ASSERT_EQ(cfg.dest_count, (size_t)1);
     ASSERT_EQ(cfg.default_dest_index, (size_t)0);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
-    ASSERT_EQ(cfg.destinations[0].path_layout, PM_LAYOUT_STRIP_PREFIX);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].strip_prefix,
-                            pm_slice_from_cstr("/static-rev/")));
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
+    ASSERT_EQ(cfg.destinations[0].path_layout, FACET_LAYOUT_STRIP_PREFIX);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].strip_prefix,
+                            facet_slice_from_cstr("/static-rev/")));
     ASSERT_TRUE(cfg.destinations[0].encode_paths);
 
     /* 2. --target dev selects [takeoff.dev], isolated from [takeoff.nocdn] */
-    pm_cli_overrides_t cli;
+    facet_cli_overrides_t cli;
     memset(&cli, 0, sizeof(cli));
     cli.target_name = "dev";
-    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+    ASSERT_EQ(facet_config_parse_project_bytes(facet_slice_from_cstr(proj), "project.toml",
                                             &cli, &arena, &cfg, &err),
-              PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
+              FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
 
     /* 3. Missing cdn_base_url fails cleanly without leaking unrelated secrets */
     memset(&cli, 0, sizeof(cli));
     cli.target_name = "nocdn";
-    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+    ASSERT_EQ(facet_config_parse_project_bytes(facet_slice_from_cstr(proj), "project.toml",
                                             &cli, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
+              FACET_ERR_CONFIG);
     ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
 
     /* 4. Unknown target fails cleanly without leaking secrets */
     memset(&cli, 0, sizeof(cli));
     cli.target_name = "staging";
-    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(proj), "project.toml",
+    ASSERT_EQ(facet_config_parse_project_bytes(facet_slice_from_cstr(proj), "project.toml",
                                             &cli, &arena, &cfg, &err),
-              PM_ERR_CONFIG);
+              FACET_ERR_CONFIG);
     ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
 
     /* 5. Malformed project.toml with secret canary never leaks canary */
@@ -861,13 +861,13 @@ UTEST(config, project_toml_loading_and_redaction) {
         "cdn_base_url = \"http://" CANARY "/\"\n"
         "[notifuse]\n"
         "token = \"" CANARY "\"\n";
-    ASSERT_EQ(pm_config_parse_project_bytes(pm_slice_from_cstr(bad_proj), "project.toml",
+    ASSERT_EQ(facet_config_parse_project_bytes(facet_slice_from_cstr(bad_proj), "project.toml",
                                             NULL, &arena, &cfg, &err),
-              PM_ERR_URL);
+              FACET_ERR_URL);
     ASSERT_TRUE(strstr(err.msg, CANARY) == NULL);
 
-    /* 6. Auto-discovery via pm_config_load in a directory containing only project.toml */
-    char tmpdir[] = "/tmp/premap_proj_test_XXXXXX";
+    /* 6. Auto-discovery via facet_config_load in a directory containing only project.toml */
+    char tmpdir[] = "/tmp/facet_proj_test_XXXXXX";
     ASSERT_TRUE(mkdtemp(tmpdir) != NULL);
     char p_proj[256];
     (void)snprintf(p_proj, sizeof(p_proj), "%s/project.toml", tmpdir);
@@ -877,26 +877,26 @@ UTEST(config, project_toml_loading_and_redaction) {
     ASSERT_TRUE(getcwd(old_cwd, sizeof(old_cwd)) != NULL);
     ASSERT_EQ(chdir(tmpdir), 0);
 
-    ASSERT_EQ(pm_config_load(NULL, &arena, &cfg, &err), PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
+    ASSERT_EQ(facet_config_load(NULL, &arena, &cfg, &err), FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://cdn.r2ware.dev/pfly/prod/assets-rev/")));
 
     memset(&cli, 0, sizeof(cli));
     cli.project_path = p_proj;
     cli.target_name = "dev";
-    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_OK);
-    ASSERT_TRUE(pm_slice_eq(cfg.destinations[0].base_url,
-                            pm_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
+    ASSERT_EQ(facet_config_load(&cli, &arena, &cfg, &err), FACET_OK);
+    ASSERT_TRUE(facet_slice_eq(cfg.destinations[0].base_url,
+                            facet_slice_from_cstr("https://cdn.r2ware.dev/pfly/dev/assets-rev/")));
 
     /* --config and --project together rejected */
-    cli.config_path = "premap.toml";
-    ASSERT_EQ(pm_config_load(&cli, &arena, &cfg, &err), PM_ERR_CONFIG);
+    cli.config_path = "facet.toml";
+    ASSERT_EQ(facet_config_load(&cli, &arena, &cfg, &err), FACET_ERR_CONFIG);
 
     ASSERT_EQ(chdir(old_cwd), 0);
     (void)unlink(p_proj);
     (void)rmdir(tmpdir);
 
-    pm_arena_destroy(&arena);
+    facet_arena_destroy(&arena);
 }
 
 UTEST_MAIN()

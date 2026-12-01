@@ -23,14 +23,14 @@ static bool is_expected_right_block(uint8_t c) {
            c == (uint8_t)'%';
 }
 
-static pm_manifest_entry_t make_entry(const char *source_key,
+static facet_manifest_entry_t make_entry(const char *source_key,
                                       const char *revved_path,
                                       const char *target_url,
                                       bool is_external) {
-    pm_manifest_entry_t e;
-    e.source_key = pm_slice_from_cstr(source_key);
-    e.revved_path = pm_slice_from_cstr(revved_path);
-    e.target_url = pm_slice_from_cstr(target_url);
+    facet_manifest_entry_t e;
+    e.source_key = facet_slice_from_cstr(source_key);
+    e.revved_path = facet_slice_from_cstr(revved_path);
+    e.target_url = facet_slice_from_cstr(target_url);
     e.is_external = is_external;
     return e;
 }
@@ -44,21 +44,21 @@ UTEST(scanner, boundary_tables_exhaustive) {
         uint8_t b = (uint8_t)i;
         uint8_t exp_right = is_expected_right_block(b) ? 1u : 0u;
         uint8_t exp_left = (exp_right || b == (uint8_t)':') ? 1u : 0u;
-        ASSERT_EQ(PM_RIGHT_BLOCK[b], exp_right);
-        ASSERT_EQ(PM_LEFT_BLOCK[b], exp_left);
+        ASSERT_EQ(FACET_RIGHT_BLOCK[b], exp_right);
+        ASSERT_EQ(FACET_LEFT_BLOCK[b], exp_left);
     }
 
     /* Spot-check key boundary delimiters */
-    ASSERT_EQ(PM_LEFT_BLOCK[(uint8_t)':'], (uint8_t)1u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[(uint8_t)':'], (uint8_t)0u);
-    ASSERT_EQ(PM_LEFT_BLOCK[(uint8_t)'"'], (uint8_t)0u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[(uint8_t)'?'], (uint8_t)0u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[(uint8_t)'#'], (uint8_t)0u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[(uint8_t)','], (uint8_t)0u);
-    ASSERT_EQ(PM_LEFT_BLOCK[(uint8_t)'\0'], (uint8_t)0u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[(uint8_t)'\0'], (uint8_t)0u);
-    ASSERT_EQ(PM_LEFT_BLOCK[0xC3u], (uint8_t)1u);
-    ASSERT_EQ(PM_RIGHT_BLOCK[0xC3u], (uint8_t)1u);
+    ASSERT_EQ(FACET_LEFT_BLOCK[(uint8_t)':'], (uint8_t)1u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[(uint8_t)':'], (uint8_t)0u);
+    ASSERT_EQ(FACET_LEFT_BLOCK[(uint8_t)'"'], (uint8_t)0u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[(uint8_t)'?'], (uint8_t)0u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[(uint8_t)'#'], (uint8_t)0u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[(uint8_t)','], (uint8_t)0u);
+    ASSERT_EQ(FACET_LEFT_BLOCK[(uint8_t)'\0'], (uint8_t)0u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[(uint8_t)'\0'], (uint8_t)0u);
+    ASSERT_EQ(FACET_LEFT_BLOCK[0xC3u], (uint8_t)1u);
+    ASSERT_EQ(FACET_RIGHT_BLOCK[0xC3u], (uint8_t)1u);
 }
 
 /* -------------------------------------------------------------------------
@@ -66,27 +66,27 @@ UTEST(scanner, boundary_tables_exhaustive) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, boundary_guard_matrix) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("/assets/app.js"),
-         pm_slice_from_cstr("https://cdn.example.com/prod/app.1111.js"), 0},
-        {pm_slice_from_cstr("./hero.e15d28a4.webp"),
-         pm_slice_from_cstr("https://media.example.com/prod/hero.e15d28a4.webp"), 1},
-        {pm_slice_from_cstr("/assets/a.webp"),
-         pm_slice_from_cstr("https://media.example.com/prod/a.2222.webp"), 2},
-        {pm_slice_from_cstr("/assets/b.webp"),
-         pm_slice_from_cstr("https://media.example.com/prod/b.3333.webp"), 3},
-        {pm_slice_from_cstr("/assets/\xC3\xA9 100%+#.svg"),
-         pm_slice_from_cstr("https://cdn.example.com/prod/%C3%A9%20100%25%2B%23.svg"), 4},
-        {pm_slice_from_cstr("/assets/%C3%A9%20100%25%2B%23.svg"),
-         pm_slice_from_cstr("https://cdn.example.com/prod/%C3%A9%20100%25%2B%23.svg"), 4},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("/assets/app.js"),
+         facet_slice_from_cstr("https://cdn.example.com/prod/app.1111.js"), 0},
+        {facet_slice_from_cstr("./hero.e15d28a4.webp"),
+         facet_slice_from_cstr("https://media.example.com/prod/hero.e15d28a4.webp"), 1},
+        {facet_slice_from_cstr("/assets/a.webp"),
+         facet_slice_from_cstr("https://media.example.com/prod/a.2222.webp"), 2},
+        {facet_slice_from_cstr("/assets/b.webp"),
+         facet_slice_from_cstr("https://media.example.com/prod/b.3333.webp"), 3},
+        {facet_slice_from_cstr("/assets/\xC3\xA9 100%+#.svg"),
+         facet_slice_from_cstr("https://cdn.example.com/prod/%C3%A9%20100%25%2B%23.svg"), 4},
+        {facet_slice_from_cstr("/assets/%C3%A9%20100%25%2B%23.svg"),
+         facet_slice_from_cstr("https://cdn.example.com/prod/%C3%A9%20100%25%2B%23.svg"), 4},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), FACET_OK);
 
     struct {
         const char *input;
@@ -136,30 +136,30 @@ UTEST(scanner, boundary_guard_matrix) {
          "a=https://cdn.example.com/prod/app.1111.js>{https://media.example.com/prod/a.2222.webp}[https://media.example.com/prod/b.3333.webp]"},
     };
 
-    pm_buf_t out;
-    pm_buf_init(&out);
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_buf_t out;
+    facet_buf_init(&out);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         bool changed = false;
-        ASSERT_EQ(pm_scanner_rewrite(sc,
-                                     pm_slice_from_cstr(cases[i].input),
+        ASSERT_EQ(facet_scanner_rewrite(sc,
+                                     facet_slice_from_cstr(cases[i].input),
                                      &out,
                                      &scratch,
                                      NULL,
                                      0,
                                      &changed,
                                      &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE_MSG(changed, cases[i].input);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ(cases[i].expected, (const char *)out.data);
     }
 
-    pm_scan_scratch_free(&scratch);
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_scan_scratch_free(&scratch);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -167,17 +167,17 @@ UTEST(scanner, boundary_guard_matrix) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, negative_preserve_cases) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("/assets/app.js"),
-         pm_slice_from_cstr("https://cdn.example.com/prod/app.1111.js"), 0},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("/assets/app.js"),
+         facet_slice_from_cstr("https://cdn.example.com/prod/app.1111.js"), 0},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, 1, &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, 1, &arena, &sc, &err), FACET_OK);
 
     static const char *const untouched_inputs[] = {
         "<script src=\"https://other.com/assets/app.js\"></script>",
@@ -198,36 +198,36 @@ UTEST(scanner, negative_preserve_cases) {
         "",
     };
 
-    pm_buf_t out;
-    pm_buf_init(&out);
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_buf_t out;
+    facet_buf_init(&out);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
     _Atomic uint_least8_t used[1];
     atomic_init(&used[0], 0);
 
     for (size_t i = 0; i < sizeof(untouched_inputs) / sizeof(untouched_inputs[0]); i++) {
         /* Sentinel bytes in output buffer must remain completely untouched on no-match. */
-        pm_buf_reset(&out);
-        ASSERT_TRUE(pm_buf_append_cstr(&out, "SENTINEL"));
+        facet_buf_reset(&out);
+        ASSERT_TRUE(facet_buf_append_cstr(&out, "SENTINEL"));
 
         bool changed = true;
-        ASSERT_EQ(pm_scanner_rewrite(sc,
-                                     pm_slice_from_cstr(untouched_inputs[i]),
+        ASSERT_EQ(facet_scanner_rewrite(sc,
+                                     facet_slice_from_cstr(untouched_inputs[i]),
                                      &out,
                                      &scratch,
                                      used,
                                      1,
                                      &changed,
                                      &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_FALSE_MSG(changed, untouched_inputs[i]);
-        ASSERT_TRUE(pm_slice_eq(pm_buf_as_slice(&out), pm_slice_from_cstr("SENTINEL")));
+        ASSERT_TRUE(facet_slice_eq(facet_buf_as_slice(&out), facet_slice_from_cstr("SENTINEL")));
         ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)0u);
     }
 
-    pm_scan_scratch_free(&scratch);
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_scan_scratch_free(&scratch);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -235,38 +235,38 @@ UTEST(scanner, negative_preserve_cases) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, prefix_collision_and_leftmost_longest) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("/assets/app.css"),
-         pm_slice_from_cstr("https://cdn.example.com/app.1111.css"), 0},
-        {pm_slice_from_cstr("/assets/app.css.map"),
-         pm_slice_from_cstr("https://cdn.example.com/app.1111.css.map"), 1},
-        {pm_slice_from_cstr("https://fonts.googleapis.com/css2"),
-         pm_slice_from_cstr("https://cdn.example.com/base.css"), 2},
-        {pm_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter"),
-         pm_slice_from_cstr("https://cdn.example.com/inter.css"), 3},
-        {pm_slice_from_cstr("alpha beta"),
-         pm_slice_from_cstr("ALPHA_BETA"), 4},
-        {pm_slice_from_cstr("beta gamma"),
-         pm_slice_from_cstr("BETA_GAMMA"), 5},
-        {pm_slice_from_cstr("alpha"),
-         pm_slice_from_cstr("ALPHA"), 6},
-        {pm_slice_from_cstr("bar"),
-         pm_slice_from_cstr("BAR"), 7},
-        {pm_slice_from_cstr("foo bar"),
-         pm_slice_from_cstr("FOO_BAR"), 8},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("/assets/app.css"),
+         facet_slice_from_cstr("https://cdn.example.com/app.1111.css"), 0},
+        {facet_slice_from_cstr("/assets/app.css.map"),
+         facet_slice_from_cstr("https://cdn.example.com/app.1111.css.map"), 1},
+        {facet_slice_from_cstr("https://fonts.googleapis.com/css2"),
+         facet_slice_from_cstr("https://cdn.example.com/base.css"), 2},
+        {facet_slice_from_cstr("https://fonts.googleapis.com/css2?family=Inter"),
+         facet_slice_from_cstr("https://cdn.example.com/inter.css"), 3},
+        {facet_slice_from_cstr("alpha beta"),
+         facet_slice_from_cstr("ALPHA_BETA"), 4},
+        {facet_slice_from_cstr("beta gamma"),
+         facet_slice_from_cstr("BETA_GAMMA"), 5},
+        {facet_slice_from_cstr("alpha"),
+         facet_slice_from_cstr("ALPHA"), 6},
+        {facet_slice_from_cstr("bar"),
+         facet_slice_from_cstr("BAR"), 7},
+        {facet_slice_from_cstr("foo bar"),
+         facet_slice_from_cstr("FOO_BAR"), 8},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), FACET_OK);
 
-    pm_buf_t out;
-    pm_buf_init(&out);
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_buf_t out;
+    facet_buf_init(&out);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
     bool changed = false;
 
     /* Prefix collision: /assets/app.css.map vs /assets/app.css */
@@ -276,11 +276,11 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
             atomic_init(&used[i], 0);
         }
         const char *in = "a=\"/assets/app.css.map\" b=\"/assets/app.css\"";
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(in), &out, &scratch,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
                                      used, 9, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("a=\"https://cdn.example.com/app.1111.css.map\" b=\"https://cdn.example.com/app.1111.css\"",
                      (const char *)out.data);
         ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1u);
@@ -294,11 +294,11 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
             atomic_init(&used[i], 0);
         }
         const char *in = "<link href=\"https://fonts.googleapis.com/css2?family=Inter\">";
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(in), &out, &scratch,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
                                      used, 9, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("<link href=\"https://cdn.example.com/inter.css\">", (const char *)out.data);
         /* Only entry 3 (the emitted longest match) is marked used, NOT shadowed entry 2! */
         ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)0u);
@@ -308,39 +308,39 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
     /* Overlapping matches at different starts: leftmost wins. */
     {
         const char *in = "\"alpha beta gamma\"";
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(in), &out, &scratch,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
                                      NULL, 0, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("\"ALPHA_BETA gamma\"", (const char *)out.data);
     }
 
     /* Longer match fails right boundary ("alpha betax"), shorter prefix ("alpha") succeeds! */
     {
         const char *in = "\"alpha betax\"";
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(in), &out, &scratch,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
                                      NULL, 0, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("\"ALPHA betax\"", (const char *)out.data);
     }
 
     /* Longer match fails left boundary ("xfoo bar"), shorter nested suffix ("bar") succeeds! */
     {
         const char *in = "\"xfoo bar\"";
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(in), &out, &scratch,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
                                      NULL, 0, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("\"xfoo BAR\"", (const char *)out.data);
     }
 
-    pm_scan_scratch_free(&scratch);
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_scan_scratch_free(&scratch);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -348,43 +348,43 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, single_pass_immunity) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("/assets/app.js"),
-         pm_slice_from_cstr("https://cdn.example.com/assets/app.js"), 0},
-        {pm_slice_from_cstr("tok_a"),
-         pm_slice_from_cstr("tok_b tok_a"), 1},
-        {pm_slice_from_cstr("tok_b"),
-         pm_slice_from_cstr("tok_c"), 2},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("/assets/app.js"),
+         facet_slice_from_cstr("https://cdn.example.com/assets/app.js"), 0},
+        {facet_slice_from_cstr("tok_a"),
+         facet_slice_from_cstr("tok_b tok_a"), 1},
+        {facet_slice_from_cstr("tok_b"),
+         facet_slice_from_cstr("tok_c"), 2},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, sizeof(rules) / sizeof(rules[0]), &arena, &sc, &err), FACET_OK);
 
-    pm_buf_t out;
-    pm_buf_init(&out);
+    facet_buf_t out;
+    facet_buf_init(&out);
     bool changed = false;
 
     /* Replacement contains source token substring: never double-rewritten. */
-    ASSERT_EQ(pm_scanner_rewrite(sc,
-                                 pm_slice_from_cstr("src=\"/assets/app.js\" tok_a tok_b"),
+    ASSERT_EQ(facet_scanner_rewrite(sc,
+                                 facet_slice_from_cstr("src=\"/assets/app.js\" tok_a tok_b"),
                                  &out,
                                  NULL, /* also exercises NULL scratch fallback */
                                  NULL,
                                  0,
                                  &changed,
                                  &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
-    ASSERT_TRUE(pm_buf_append_nul(&out));
+    ASSERT_TRUE(facet_buf_append_nul(&out));
     ASSERT_STREQ("src=\"https://cdn.example.com/assets/app.js\" tok_b tok_a tok_c",
                  (const char *)out.data);
 
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -392,17 +392,17 @@ UTEST(scanner, single_pass_immunity) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, binary_safety_embedded_nul) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("/assets/a.js"),
-         pm_slice_from_cstr("https://cdn.example.com/a.js"), 0},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("/assets/a.js"),
+         facet_slice_from_cstr("https://cdn.example.com/a.js"), 0},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, 1, &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, 1, &arena, &sc, &err), FACET_OK);
 
     const uint8_t input[] = {
         0x00, 0x01, 0x00, '"',
@@ -419,21 +419,21 @@ UTEST(scanner, binary_safety_embedded_nul) {
         0x00, 0xFF, 0x00
     };
 
-    pm_buf_t out;
-    pm_buf_init(&out);
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_buf_t out;
+    facet_buf_init(&out);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
     bool changed = false;
 
-    ASSERT_EQ(pm_scanner_rewrite(sc,
-                                 pm_slice_from_bytes(input, sizeof(input)),
+    ASSERT_EQ(facet_scanner_rewrite(sc,
+                                 facet_slice_from_bytes(input, sizeof(input)),
                                  &out,
                                  &scratch,
                                  NULL,
                                  0,
                                  &changed,
                                  &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
     ASSERT_EQ(out.len, sizeof(expected));
     ASSERT_EQ(memcmp(out.data, expected, sizeof(expected)), 0);
@@ -441,20 +441,20 @@ UTEST(scanner, binary_safety_embedded_nul) {
     /* Zero-match binary buffer with embedded NULs returns changed = false */
     const uint8_t no_match[] = {0x00, 'h', 'i', 0x00, 0x00, 0x7F};
     changed = true;
-    ASSERT_EQ(pm_scanner_rewrite(sc,
-                                 pm_slice_from_bytes(no_match, sizeof(no_match)),
+    ASSERT_EQ(facet_scanner_rewrite(sc,
+                                 facet_slice_from_bytes(no_match, sizeof(no_match)),
                                  &out,
                                  &scratch,
                                  NULL,
                                  0,
                                  &changed,
                                  &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_FALSE(changed);
 
-    pm_scan_scratch_free(&scratch);
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_scan_scratch_free(&scratch);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -462,54 +462,54 @@ UTEST(scanner, binary_safety_embedded_nul) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, deduplication_and_empty_rules) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
     /* Empty rule set */
-    pm_scanner_t *empty_sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(NULL, 0, &arena, &empty_sc, &err), PM_OK);
+    facet_scanner_t *empty_sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(NULL, 0, &arena, &empty_sc, &err), FACET_OK);
     ASSERT_TRUE(empty_sc != NULL);
 
-    pm_buf_t out;
-    pm_buf_init(&out);
+    facet_buf_t out;
+    facet_buf_init(&out);
     bool changed = true;
-    ASSERT_EQ(pm_scanner_rewrite(empty_sc, pm_slice_from_cstr("/assets/a.js"),
+    ASSERT_EQ(facet_scanner_rewrite(empty_sc, facet_slice_from_cstr("/assets/a.js"),
                                  &out, NULL, NULL, 0, &changed, &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_FALSE(changed);
 
     /* Duplicate rules: same replacement merges owners; conflicting keeps first */
-    const pm_scan_rule_t rules[] = {
-        {pm_slice_from_cstr("./shared.1234.png"),
-         pm_slice_from_cstr("https://cdn.example.com/shared.1234.png"), 0},
-        {pm_slice_from_cstr("./shared.1234.png"),
-         pm_slice_from_cstr("https://cdn.example.com/shared.1234.png"), 1},
-        {pm_slice_from_cstr("./conflict.png"),
-         pm_slice_from_cstr("https://cdn-a.example.com/conflict.png"), 2},
-        {pm_slice_from_cstr("./conflict.png"),
-         pm_slice_from_cstr("https://cdn-b.example.com/conflict.png"), 3},
+    const facet_scan_rule_t rules[] = {
+        {facet_slice_from_cstr("./shared.1234.png"),
+         facet_slice_from_cstr("https://cdn.example.com/shared.1234.png"), 0},
+        {facet_slice_from_cstr("./shared.1234.png"),
+         facet_slice_from_cstr("https://cdn.example.com/shared.1234.png"), 1},
+        {facet_slice_from_cstr("./conflict.png"),
+         facet_slice_from_cstr("https://cdn-a.example.com/conflict.png"), 2},
+        {facet_slice_from_cstr("./conflict.png"),
+         facet_slice_from_cstr("https://cdn-b.example.com/conflict.png"), 3},
     };
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, 4, &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, 4, &arena, &sc, &err), FACET_OK);
 
     _Atomic uint_least8_t used[4];
     for (size_t i = 0; i < 4; i++) {
         atomic_init(&used[i], 0);
     }
 
-    ASSERT_EQ(pm_scanner_rewrite(sc,
-                                 pm_slice_from_cstr("url('./shared.1234.png') url('./conflict.png')"),
+    ASSERT_EQ(facet_scanner_rewrite(sc,
+                                 facet_slice_from_cstr("url('./shared.1234.png') url('./conflict.png')"),
                                  &out,
                                  NULL,
                                  used,
                                  4,
                                  &changed,
                                  &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
-    ASSERT_TRUE(pm_buf_append_nul(&out));
+    ASSERT_TRUE(facet_buf_append_nul(&out));
     ASSERT_STREQ("url('https://cdn.example.com/shared.1234.png') url('https://cdn-a.example.com/conflict.png')",
                  (const char *)out.data);
     ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1u);
@@ -517,20 +517,20 @@ UTEST(scanner, deduplication_and_empty_rules) {
     ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)1u);
     ASSERT_EQ(atomic_load(&used[3]), (uint_least8_t)0u);
 
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
- * 8. Site token builder (pm_scanner_compile_site)
+ * 8. Site token builder (facet_scanner_compile_site)
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, compile_site_builder) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    pm_manifest_entry_t entries[4] = {
+    facet_manifest_entry_t entries[4] = {
         make_entry("/assets/css/app.css",
                    "/assets-rev/app.1f81c53a.css",
                    "https://cdn.example.com/prod/app.1f81c53a.css",
@@ -548,17 +548,17 @@ UTEST(scanner, compile_site_builder) {
                    "https://media.example.com/prod/cafe.7777.png",
                    true),
     };
-    pm_manifest_t manifest = {entries, 4};
+    facet_manifest_t manifest = {entries, 4};
 
-    pm_scanner_t *sc_no_rev = NULL;
-    pm_scanner_t *sc_with_rev = NULL;
-    ASSERT_EQ(pm_scanner_compile_site(&manifest, false, &arena, &sc_no_rev, &err), PM_OK);
-    ASSERT_EQ(pm_scanner_compile_site(&manifest, true, &arena, &sc_with_rev, &err), PM_OK);
+    facet_scanner_t *sc_no_rev = NULL;
+    facet_scanner_t *sc_with_rev = NULL;
+    ASSERT_EQ(facet_scanner_compile_site(&manifest, false, &arena, &sc_no_rev, &err), FACET_OK);
+    ASSERT_EQ(facet_scanner_compile_site(&manifest, true, &arena, &sc_with_rev, &err), FACET_OK);
 
-    pm_buf_t out;
-    pm_buf_init(&out);
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_buf_t out;
+    facet_buf_init(&out);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
     bool changed = false;
 
     /* Without --match-revved: source keys + encoded variants rewrite; revved path untouched */
@@ -570,11 +570,11 @@ UTEST(scanner, compile_site_builder) {
         "<img src=\"https://ext.example.net/img/caf%C3%A9%20logo.png?w=200\">"
         "<link href=\"/assets-rev/app.1f81c53a.css\">";
 
-    ASSERT_EQ(pm_scanner_rewrite(sc_no_rev, pm_slice_from_cstr(html), &out, &scratch,
+    ASSERT_EQ(facet_scanner_rewrite(sc_no_rev, facet_slice_from_cstr(html), &out, &scratch,
                                  NULL, 0, &changed, &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
-    ASSERT_TRUE(pm_buf_append_nul(&out));
+    ASSERT_TRUE(facet_buf_append_nul(&out));
     ASSERT_STREQ(
         "<link href=\"https://cdn.example.com/prod/app.1f81c53a.css\">"
         "<img src=\"/assets/%C3%A9%20100%25%2B%23.svg\">"
@@ -588,25 +588,25 @@ UTEST(scanner, compile_site_builder) {
     const char *rev_html =
         "<link href=\"/assets-rev/app.1f81c53a.css\">"
         "<img src=\"/assets-rev/%C3%A9%20100%25%2B%23.abcd.svg\">";
-    ASSERT_EQ(pm_scanner_rewrite(sc_with_rev, pm_slice_from_cstr(rev_html), &out, &scratch,
+    ASSERT_EQ(facet_scanner_rewrite(sc_with_rev, facet_slice_from_cstr(rev_html), &out, &scratch,
                                  NULL, 0, &changed, &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
-    ASSERT_TRUE(pm_buf_append_nul(&out));
+    ASSERT_TRUE(facet_buf_append_nul(&out));
     ASSERT_STREQ(
         "<link href=\"https://cdn.example.com/prod/app.1f81c53a.css\">"
         "<img src=\"https://media.example.com/prod/%C3%A9%20100%25%2B%23.abcd.svg\">",
         (const char *)out.data);
 
     /* Empty manifest compiles cleanly */
-    pm_manifest_t empty_manifest = {NULL, 0};
-    pm_scanner_t *sc_empty = NULL;
-    ASSERT_EQ(pm_scanner_compile_site(&empty_manifest, true, &arena, &sc_empty, &err), PM_OK);
+    facet_manifest_t empty_manifest = {NULL, 0};
+    facet_scanner_t *sc_empty = NULL;
+    ASSERT_EQ(facet_scanner_compile_site(&empty_manifest, true, &arena, &sc_empty, &err), FACET_OK);
     ASSERT_TRUE(sc_empty != NULL);
 
-    pm_scan_scratch_free(&scratch);
-    pm_buf_free(&out);
-    pm_arena_destroy(&arena);
+    facet_scan_scratch_free(&scratch);
+    facet_buf_free(&out);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -614,13 +614,13 @@ UTEST(scanner, compile_site_builder) {
  * ------------------------------------------------------------------------- */
 
 UTEST(scanner, compile_revved_builder_flat_and_nested) {
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
     /* Flat layout: assets-rev/app.1f81c53a.css referencing ./hero.e15d28a4.webp */
     {
-        pm_manifest_entry_t entries[3] = {
+        facet_manifest_entry_t entries[3] = {
             make_entry("/assets/css/app.css",
                        "/assets-rev/app.1f81c53a.css",
                        "https://cdn.example.com/prod/app.1f81c53a.css",
@@ -634,19 +634,19 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
                        "https://media.example.com/prod/%C3%A9%20100%25%2B%23.abcd.svg",
                        false),
         };
-        pm_manifest_t manifest = {entries, 3};
+        facet_manifest_t manifest = {entries, 3};
 
-        pm_scanner_t *sc = NULL;
-        ASSERT_EQ(pm_scanner_compile_revved(&manifest,
-                                            pm_slice_from_cstr("assets-rev"),
-                                            pm_slice_from_cstr(""),
+        facet_scanner_t *sc = NULL;
+        ASSERT_EQ(facet_scanner_compile_revved(&manifest,
+                                            facet_slice_from_cstr("assets-rev"),
+                                            facet_slice_from_cstr(""),
                                             &arena,
                                             &sc,
                                             &err),
-                  PM_OK);
+                  FACET_OK);
 
-        pm_buf_t out;
-        pm_buf_init(&out);
+        facet_buf_t out;
+        facet_buf_init(&out);
         bool changed = false;
         const char *css =
             ".a{background:url(\"./hero.e15d28a4.webp\")}"
@@ -655,11 +655,11 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
             ".d{background:url(\"/assets/images/hero.webp\")}"
             ".e{content:\"hero.e15d28a4.webp\"}"; /* bare filename NOT over-matched */
 
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(css), &out, NULL,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(css), &out, NULL,
                                      NULL, 0, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ(
             ".a{background:url(\"https://media.example.com/prod/hero.e15d28a4.webp\")}"
             ".b{background:url(\"https://media.example.com/prod/%C3%A9%20100%25%2B%23.abcd.svg\")}"
@@ -667,12 +667,12 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
             ".d{background:url(\"https://media.example.com/prod/hero.e15d28a4.webp\")}"
             ".e{content:\"hero.e15d28a4.webp\"}",
             (const char *)out.data);
-        pm_buf_free(&out);
+        facet_buf_free(&out);
     }
 
     /* Nested layout: assets-rev/css/ referencing sibling img/, same dir, and subdir themes/ */
     {
-        pm_manifest_entry_t entries[3] = {
+        facet_manifest_entry_t entries[3] = {
             make_entry("/assets/img/hero.webp",
                        "/assets-rev/img/hero.e15d28a4.webp",
                        "https://media.example.com/prod/img/hero.e15d28a4.webp",
@@ -686,19 +686,19 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
                        "https://cdn.example.com/prod/css/themes/dark.5678.css",
                        false),
         };
-        pm_manifest_t manifest = {entries, 3};
+        facet_manifest_t manifest = {entries, 3};
 
-        pm_scanner_t *sc = NULL;
-        ASSERT_EQ(pm_scanner_compile_revved(&manifest,
-                                            pm_slice_from_cstr("/assets-rev/"),
-                                            pm_slice_from_cstr("css"),
+        facet_scanner_t *sc = NULL;
+        ASSERT_EQ(facet_scanner_compile_revved(&manifest,
+                                            facet_slice_from_cstr("/assets-rev/"),
+                                            facet_slice_from_cstr("css"),
                                             &arena,
                                             &sc,
                                             &err),
-                  PM_OK);
+                  FACET_OK);
 
-        pm_buf_t out;
-        pm_buf_init(&out);
+        facet_buf_t out;
+        facet_buf_init(&out);
         bool changed = false;
         const char *css =
             "@import \"themes/dark.5678.css\";"
@@ -706,21 +706,21 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
             "src:url('./font.1234.woff2');"
             "background:url('../img/hero.e15d28a4.webp');";
 
-        ASSERT_EQ(pm_scanner_rewrite(sc, pm_slice_from_cstr(css), &out, NULL,
+        ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(css), &out, NULL,
                                      NULL, 0, &changed, &err),
-                  PM_OK);
+                  FACET_OK);
         ASSERT_TRUE(changed);
-        ASSERT_TRUE(pm_buf_append_nul(&out));
+        ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ(
             "@import \"https://cdn.example.com/prod/css/themes/dark.5678.css\";"
             "@import \"https://cdn.example.com/prod/css/themes/dark.5678.css\";"
             "src:url('https://www.example.com/assets-rev/css/font.1234.woff2');"
             "background:url('https://media.example.com/prod/img/hero.e15d28a4.webp');",
             (const char *)out.data);
-        pm_buf_free(&out);
+        facet_buf_free(&out);
     }
 
-    pm_arena_destroy(&arena);
+    facet_arena_destroy(&arena);
 }
 
 /* -------------------------------------------------------------------------
@@ -729,11 +729,11 @@ UTEST(scanner, compile_revved_builder_flat_and_nested) {
 
 UTEST(scanner, scale_5000_patterns) {
     const size_t N = 5000u;
-    pm_arena_t arena;
-    pm_arena_init(&arena, 0);
-    pm_err_t err;
+    facet_arena_t arena;
+    facet_arena_init(&arena, 0);
+    facet_err_t err;
 
-    pm_scan_rule_t *rules = calloc(N, sizeof(*rules));
+    facet_scan_rule_t *rules = calloc(N, sizeof(*rules));
     ASSERT_TRUE(rules != NULL);
 
     char tok_buf[64];
@@ -746,45 +746,45 @@ UTEST(scanner, scale_5000_patterns) {
                           "https://cdn.example.com/prod/item-%04zu.%08zx.%s",
                           i, (size_t)(i * 2654435761u), ext);
         ASSERT_TRUE(tn > 0 && rn > 0);
-        char *tcopy = pm_arena_strdup(&arena, tok_buf);
-        char *rcopy = pm_arena_strdup(&arena, repl_buf);
+        char *tcopy = facet_arena_strdup(&arena, tok_buf);
+        char *rcopy = facet_arena_strdup(&arena, repl_buf);
         ASSERT_TRUE(tcopy != NULL && rcopy != NULL);
 
-        rules[i].token = pm_slice_from_bytes(tcopy, (size_t)tn);
-        rules[i].replacement = pm_slice_from_bytes(rcopy, (size_t)rn);
+        rules[i].token = facet_slice_from_bytes(tcopy, (size_t)tn);
+        rules[i].replacement = facet_slice_from_bytes(rcopy, (size_t)rn);
         rules[i].manifest_entry_idx = i;
     }
 
-    pm_scanner_t *sc = NULL;
-    ASSERT_EQ(pm_scanner_compile(rules, N, &arena, &sc, &err), PM_OK);
+    facet_scanner_t *sc = NULL;
+    ASSERT_EQ(facet_scanner_compile(rules, N, &arena, &sc, &err), FACET_OK);
 
     /* Build a ~64 KiB HTML buffer containing 100 valid references + 50 blocked traps. */
-    pm_buf_t input;
-    pm_buf_t expected;
-    pm_buf_t output;
-    pm_buf_init(&input);
-    pm_buf_init(&expected);
-    pm_buf_init(&output);
+    facet_buf_t input;
+    facet_buf_t expected;
+    facet_buf_t output;
+    facet_buf_init(&input);
+    facet_buf_init(&expected);
+    facet_buf_init(&output);
 
     for (size_t k = 0; k < 100u; k++) {
         size_t idx = k * 50u;
-        ASSERT_TRUE(pm_buf_append_cstr(&input, "<div class=\"card\"><a href=\""));
-        ASSERT_TRUE(pm_buf_append_slice(&input, rules[idx].token));
-        ASSERT_TRUE(pm_buf_append_cstr(&input, "\">link</a><span data-other=\"https://other.com"));
-        ASSERT_TRUE(pm_buf_append_slice(&input, rules[idx].token));
-        ASSERT_TRUE(pm_buf_append_cstr(&input, "\">ignored</span>"));
+        ASSERT_TRUE(facet_buf_append_cstr(&input, "<div class=\"card\"><a href=\""));
+        ASSERT_TRUE(facet_buf_append_slice(&input, rules[idx].token));
+        ASSERT_TRUE(facet_buf_append_cstr(&input, "\">link</a><span data-other=\"https://other.com"));
+        ASSERT_TRUE(facet_buf_append_slice(&input, rules[idx].token));
+        ASSERT_TRUE(facet_buf_append_cstr(&input, "\">ignored</span>"));
 
-        ASSERT_TRUE(pm_buf_append_cstr(&expected, "<div class=\"card\"><a href=\""));
-        ASSERT_TRUE(pm_buf_append_slice(&expected, rules[idx].replacement));
-        ASSERT_TRUE(pm_buf_append_cstr(&expected, "\">link</a><span data-other=\"https://other.com"));
-        ASSERT_TRUE(pm_buf_append_slice(&expected, rules[idx].token));
-        ASSERT_TRUE(pm_buf_append_cstr(&expected, "\">ignored</span>"));
+        ASSERT_TRUE(facet_buf_append_cstr(&expected, "<div class=\"card\"><a href=\""));
+        ASSERT_TRUE(facet_buf_append_slice(&expected, rules[idx].replacement));
+        ASSERT_TRUE(facet_buf_append_cstr(&expected, "\">link</a><span data-other=\"https://other.com"));
+        ASSERT_TRUE(facet_buf_append_slice(&expected, rules[idx].token));
+        ASSERT_TRUE(facet_buf_append_cstr(&expected, "\">ignored</span>"));
 
         /* Pad with realistic HTML text to exceed 64 KiB total. */
         for (int p = 0; p < 10; p++) {
             const char *pad = "<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>";
-            ASSERT_TRUE(pm_buf_append_cstr(&input, pad));
-            ASSERT_TRUE(pm_buf_append_cstr(&expected, pad));
+            ASSERT_TRUE(facet_buf_append_cstr(&input, pad));
+            ASSERT_TRUE(facet_buf_append_cstr(&expected, pad));
         }
     }
     ASSERT_TRUE(input.len > 65536u);
@@ -795,19 +795,19 @@ UTEST(scanner, scale_5000_patterns) {
         atomic_init(&used[i], 0);
     }
 
-    pm_scan_scratch_t scratch;
-    pm_scan_scratch_init(&scratch);
+    facet_scan_scratch_t scratch;
+    facet_scan_scratch_init(&scratch);
     bool changed = false;
 
-    ASSERT_EQ(pm_scanner_rewrite(sc,
-                                 pm_buf_as_slice(&input),
+    ASSERT_EQ(facet_scanner_rewrite(sc,
+                                 facet_buf_as_slice(&input),
                                  &output,
                                  &scratch,
                                  used,
                                  N,
                                  &changed,
                                  &err),
-              PM_OK);
+              FACET_OK);
     ASSERT_TRUE(changed);
     ASSERT_EQ(output.len, expected.len);
     ASSERT_EQ(memcmp(output.data, expected.data, expected.len), 0);
@@ -824,13 +824,13 @@ UTEST(scanner, scale_5000_patterns) {
     }
     ASSERT_EQ(used_total, (size_t)100u);
 
-    pm_scan_scratch_free(&scratch);
+    facet_scan_scratch_free(&scratch);
     free(used);
-    pm_buf_free(&input);
-    pm_buf_free(&expected);
-    pm_buf_free(&output);
+    facet_buf_free(&input);
+    facet_buf_free(&expected);
+    facet_buf_free(&output);
     free(rules);
-    pm_arena_destroy(&arena);
+    facet_arena_destroy(&arena);
 }
 
 UTEST_MAIN()

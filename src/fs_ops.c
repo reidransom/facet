@@ -25,9 +25,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define PM_MAX_WALK_DEPTH ((size_t)256)
-#define PM_COPY_BUF_SIZE  ((size_t)65536)
-#define PM_MAX_FILE_BYTES ((size_t)PTRDIFF_MAX)
+#define FACET_MAX_WALK_DEPTH ((size_t)256)
+#define FACET_COPY_BUF_SIZE  ((size_t)65536)
+#define FACET_MAX_FILE_BYTES ((size_t)PTRDIFF_MAX)
 
 static _Atomic uint64_t g_tmp_seq = 0;
 
@@ -35,32 +35,32 @@ static _Atomic uint64_t g_tmp_seq = 0;
  * Link mode helpers
  * ------------------------------------------------------------------------- */
 
-bool pm_link_mode_parse(const char *str, pm_link_mode_t *out) {
+bool facet_link_mode_parse(const char *str, facet_link_mode_t *out) {
     if (str == NULL || out == NULL) {
         return false;
     }
     if (strcmp(str, "copy") == 0) {
-        *out = PM_LINK_COPY;
+        *out = FACET_LINK_COPY;
         return true;
     }
     if (strcmp(str, "hardlink") == 0) {
-        *out = PM_LINK_HARDLINK;
+        *out = FACET_LINK_HARDLINK;
         return true;
     }
     if (strcmp(str, "symlink") == 0) {
-        *out = PM_LINK_SYMLINK;
+        *out = FACET_LINK_SYMLINK;
         return true;
     }
     return false;
 }
 
-const char *pm_link_mode_name(pm_link_mode_t mode) {
+const char *facet_link_mode_name(facet_link_mode_t mode) {
     switch (mode) {
-        case PM_LINK_COPY:
+        case FACET_LINK_COPY:
             return "copy";
-        case PM_LINK_HARDLINK:
+        case FACET_LINK_HARDLINK:
             return "hardlink";
-        case PM_LINK_SYMLINK:
+        case FACET_LINK_SYMLINK:
             return "symlink";
     }
     return "unknown";
@@ -70,7 +70,7 @@ const char *pm_link_mode_name(pm_link_mode_t mode) {
  * Tree lifecycle
  * ------------------------------------------------------------------------- */
 
-void pm_tree_init(pm_tree_t *tree) {
+void facet_tree_init(facet_tree_t *tree) {
     if (tree == NULL) {
         return;
     }
@@ -79,7 +79,7 @@ void pm_tree_init(pm_tree_t *tree) {
     tree->input_root_mode = 0755;
 }
 
-void pm_tree_close(pm_tree_t *tree) {
+void facet_tree_close(facet_tree_t *tree) {
     if (tree == NULL) {
         return;
     }
@@ -89,7 +89,7 @@ void pm_tree_close(pm_tree_t *tree) {
     }
 }
 
-void pm_stage_init(pm_stage_t *stage) {
+void facet_stage_init(facet_stage_t *stage) {
     if (stage == NULL) {
         return;
     }
@@ -102,13 +102,13 @@ void pm_stage_init(pm_stage_t *stage) {
  * Path utilities
  * ------------------------------------------------------------------------- */
 
-static char *pm_strdup_heap(const char *s) {
+static char *facet_strdup_heap(const char *s) {
     if (s == NULL) {
         return NULL;
     }
     size_t len = strlen(s);
     size_t total = 0;
-    if (!pm_add_size(len, 1, &total)) {
+    if (!facet_add_size(len, 1, &total)) {
         return NULL;
     }
     char *copy = malloc(total);
@@ -119,9 +119,9 @@ static char *pm_strdup_heap(const char *s) {
     return copy;
 }
 
-static char *pm_strndup_heap(const char *s, size_t len) {
+static char *facet_strndup_heap(const char *s, size_t len) {
     size_t total = 0;
-    if (!pm_add_size(len, 1, &total)) {
+    if (!facet_add_size(len, 1, &total)) {
         return NULL;
     }
     char *copy = malloc(total);
@@ -135,7 +135,7 @@ static char *pm_strndup_heap(const char *s, size_t len) {
     return copy;
 }
 
-static bool pm_path_is_same_or_prefix(const char *prefix, const char *path) {
+static bool facet_path_is_same_or_prefix(const char *prefix, const char *path) {
     if (prefix == NULL || path == NULL) {
         return false;
     }
@@ -147,12 +147,12 @@ static bool pm_path_is_same_or_prefix(const char *prefix, const char *path) {
            (path[plen] == '\0' || path[plen] == '/');
 }
 
-static bool pm_cwk_normalize_buf(const char *path, pm_buf_t *out) {
-    pm_buf_reset(out);
+static bool facet_cwk_normalize_buf(const char *path, facet_buf_t *out) {
+    facet_buf_reset(out);
     cwk_path_set_style(CWK_STYLE_UNIX);
     size_t need = cwk_path_normalize(path, NULL, 0);
     size_t cap = 0;
-    if (!pm_add_size(need, 1, &cap) || !pm_buf_reserve(out, cap)) {
+    if (!facet_add_size(need, 1, &cap) || !facet_buf_reserve(out, cap)) {
         return false;
     }
     size_t written = cwk_path_normalize(path, (char *)out->data, cap);
@@ -161,12 +161,12 @@ static bool pm_cwk_normalize_buf(const char *path, pm_buf_t *out) {
     return true;
 }
 
-static bool pm_cwk_absolute_buf(const char *base, const char *rel, pm_buf_t *out) {
-    pm_buf_reset(out);
+static bool facet_cwk_absolute_buf(const char *base, const char *rel, facet_buf_t *out) {
+    facet_buf_reset(out);
     cwk_path_set_style(CWK_STYLE_UNIX);
     size_t need = cwk_path_get_absolute(base, rel, NULL, 0);
     size_t cap = 0;
-    if (!pm_add_size(need, 1, &cap) || !pm_buf_reserve(out, cap)) {
+    if (!facet_add_size(need, 1, &cap) || !facet_buf_reserve(out, cap)) {
         return false;
     }
     size_t written = cwk_path_get_absolute(base, rel, (char *)out->data, cap);
@@ -175,12 +175,12 @@ static bool pm_cwk_absolute_buf(const char *base, const char *rel, pm_buf_t *out
     return true;
 }
 
-static bool pm_get_cwd_buf(pm_buf_t *out, pm_err_t *err) {
-    pm_buf_reset(out);
+static bool facet_get_cwd_buf(facet_buf_t *out, facet_err_t *err) {
+    facet_buf_reset(out);
     size_t cap = 256;
     for (;;) {
-        if (!pm_buf_reserve(out, cap)) {
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory allocating cwd buffer");
+        if (!facet_buf_reserve(out, cap)) {
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory allocating cwd buffer");
             return false;
         }
         if (getcwd((char *)out->data, out->cap) != NULL) {
@@ -188,12 +188,12 @@ static bool pm_get_cwd_buf(pm_buf_t *out, pm_err_t *err) {
             return true;
         }
         if (errno != ERANGE) {
-            pm_err_set(err, PM_ERR_IO, "getcwd failed: %s", strerror(errno));
+            facet_err_set(err, FACET_ERR_IO, "getcwd failed: %s", strerror(errno));
             return false;
         }
         size_t next_cap = 0;
-        if (!pm_mul_size(cap, 2, &next_cap)) {
-            pm_err_set(err, PM_ERR_OVERFLOW, "cwd path too long");
+        if (!facet_mul_size(cap, 2, &next_cap)) {
+            facet_err_set(err, FACET_ERR_OVERFLOW, "cwd path too long");
             return false;
         }
         cap = next_cap;
@@ -205,35 +205,35 @@ static bool pm_get_cwd_buf(pm_buf_t *out, pm_err_t *err) {
  * existing ancestor, resolving it via realpath(), and resolving the remaining
  * suffix components via cwalk.
  */
-static pm_status_t pm_canonicalize_maybe_missing(const char *path,
-                                                 pm_buf_t *out,
-                                                 pm_err_t *err) {
-    pm_buf_t abs_buf;
-    pm_buf_init(&abs_buf);
+static facet_status_t facet_canonicalize_maybe_missing(const char *path,
+                                                 facet_buf_t *out,
+                                                 facet_err_t *err) {
+    facet_buf_t abs_buf;
+    facet_buf_init(&abs_buf);
 
     if (path[0] == '/') {
-        if (!pm_buf_append_cstr(&abs_buf, path) || !pm_buf_append_nul(&abs_buf)) {
-            pm_buf_free(&abs_buf);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory resolving path");
-            return PM_ERR_NOMEM;
+        if (!facet_buf_append_cstr(&abs_buf, path) || !facet_buf_append_nul(&abs_buf)) {
+            facet_buf_free(&abs_buf);
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory resolving path");
+            return FACET_ERR_NOMEM;
         }
     } else {
-        pm_buf_t cwd;
-        pm_buf_init(&cwd);
-        if (!pm_get_cwd_buf(&cwd, err)) {
-            pm_buf_free(&cwd);
-            pm_buf_free(&abs_buf);
-            return (pm_status_t)err->code;
+        facet_buf_t cwd;
+        facet_buf_init(&cwd);
+        if (!facet_get_cwd_buf(&cwd, err)) {
+            facet_buf_free(&cwd);
+            facet_buf_free(&abs_buf);
+            return (facet_status_t)err->code;
         }
-        bool ok = pm_buf_append_slice(&abs_buf, pm_buf_as_slice(&cwd)) &&
-                  pm_buf_append_byte(&abs_buf, (uint8_t)'/') &&
-                  pm_buf_append_cstr(&abs_buf, path) &&
-                  pm_buf_append_nul(&abs_buf);
-        pm_buf_free(&cwd);
+        bool ok = facet_buf_append_slice(&abs_buf, facet_buf_as_slice(&cwd)) &&
+                  facet_buf_append_byte(&abs_buf, (uint8_t)'/') &&
+                  facet_buf_append_cstr(&abs_buf, path) &&
+                  facet_buf_append_nul(&abs_buf);
+        facet_buf_free(&cwd);
         if (!ok) {
-            pm_buf_free(&abs_buf);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory resolving path");
-            return PM_ERR_NOMEM;
+            facet_buf_free(&abs_buf);
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory resolving path");
+            return FACET_ERR_NOMEM;
         }
     }
 
@@ -257,15 +257,15 @@ static pm_status_t pm_canonicalize_maybe_missing(const char *path,
         }
         if (errno != ENOENT && errno != ENOTDIR) {
             int saved_errno = errno;
-            pm_buf_free(&abs_buf);
-            pm_err_set(err, PM_ERR_IO, "cannot resolve path '%s': %s",
+            facet_buf_free(&abs_buf);
+            facet_err_set(err, FACET_ERR_IO, "cannot resolve path '%s': %s",
                        path, strerror(saved_errno));
-            return PM_ERR_IO;
+            return FACET_ERR_IO;
         }
         if (split == 0) {
-            pm_buf_free(&abs_buf);
-            pm_err_set(err, PM_ERR_IO, "cannot resolve root for path '%s'", path);
-            return PM_ERR_IO;
+            facet_buf_free(&abs_buf);
+            facet_err_set(err, FACET_ERR_IO, "cannot resolve root for path '%s'", path);
+            return FACET_ERR_IO;
         }
         /* Find previous '/' */
         size_t pos = split;
@@ -286,25 +286,25 @@ static pm_status_t pm_canonicalize_maybe_missing(const char *path,
 
     bool ok = false;
     if (*suffix == '\0') {
-        pm_buf_reset(out);
-        ok = pm_buf_append_cstr(out, real_base) && pm_buf_append_nul(out);
+        facet_buf_reset(out);
+        ok = facet_buf_append_cstr(out, real_base) && facet_buf_append_nul(out);
     } else {
-        ok = pm_cwk_absolute_buf(real_base, suffix, out);
+        ok = facet_cwk_absolute_buf(real_base, suffix, out);
     }
 
     free(real_base);
-    pm_buf_free(&abs_buf);
+    facet_buf_free(&abs_buf);
 
     if (!ok) {
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory normalizing path");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory normalizing path");
+        return FACET_ERR_NOMEM;
     }
-    return PM_OK;
+    return FACET_OK;
 }
 
-static bool pm_trim_trailing_slashes_copy(const char *path, pm_buf_t *out) {
-    pm_buf_reset(out);
-    if (!pm_buf_append_cstr(out, path) || !pm_buf_append_nul(out)) {
+static bool facet_trim_trailing_slashes_copy(const char *path, facet_buf_t *out) {
+    facet_buf_reset(out);
+    if (!facet_buf_append_cstr(out, path) || !facet_buf_append_nul(out)) {
         return false;
     }
     while (out->len > 1 && out->data[out->len - 1] == (uint8_t)'/') {
@@ -318,43 +318,43 @@ static bool pm_trim_trailing_slashes_copy(const char *path, pm_buf_t *out) {
  * Input validation & --out overlap rejection
  * ------------------------------------------------------------------------- */
 
-pm_status_t pm_fs_check_out_overlap(const char *input_dir,
+facet_status_t facet_fs_check_out_overlap(const char *input_dir,
                                     const char *out_dir,
-                                    pm_err_t *err) {
+                                    facet_err_t *err) {
     if (input_dir == NULL || input_dir[0] == '\0') {
-        pm_err_set(err, PM_ERR_USAGE, "input directory path must not be empty");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "input directory path must not be empty");
+        return FACET_ERR_USAGE;
     }
     if (out_dir == NULL || out_dir[0] == '\0') {
-        pm_err_set(err, PM_ERR_USAGE, "--out directory path must not be empty");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "--out directory path must not be empty");
+        return FACET_ERR_USAGE;
     }
 
     struct stat in_st;
     if (stat(input_dir, &in_st) != 0) {
-        pm_err_set(err, PM_ERR_IO, "cannot access input directory '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot access input directory '%s': %s",
                    input_dir, strerror(errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
     if (!S_ISDIR(in_st.st_mode)) {
-        pm_err_set(err, PM_ERR_SAFETY, "input path '%s' is not a directory", input_dir);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "input path '%s' is not a directory", input_dir);
+        return FACET_ERR_SAFETY;
     }
 
     char *real_in = realpath(input_dir, NULL);
     if (real_in == NULL) {
-        pm_err_set(err, PM_ERR_IO, "cannot canonicalize input directory '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot canonicalize input directory '%s': %s",
                    input_dir, strerror(errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
-    pm_buf_t out_trimmed;
-    pm_buf_init(&out_trimmed);
-    if (!pm_trim_trailing_slashes_copy(out_dir, &out_trimmed)) {
+    facet_buf_t out_trimmed;
+    facet_buf_init(&out_trimmed);
+    if (!facet_trim_trailing_slashes_copy(out_dir, &out_trimmed)) {
         free(real_in);
-        pm_buf_free(&out_trimmed);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory checking --out path");
-        return PM_ERR_NOMEM;
+        facet_buf_free(&out_trimmed);
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory checking --out path");
+        return FACET_ERR_NOMEM;
     }
 
     struct stat out_lst;
@@ -363,85 +363,85 @@ pm_status_t pm_fs_check_out_overlap(const char *input_dir,
         out_exists = true;
         if (S_ISLNK(out_lst.st_mode)) {
             free(real_in);
-            pm_buf_free(&out_trimmed);
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' must not be a symlink", out_dir);
-            return PM_ERR_SAFETY;
+            facet_buf_free(&out_trimmed);
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' must not be a symlink", out_dir);
+            return FACET_ERR_SAFETY;
         }
         if (!S_ISDIR(out_lst.st_mode)) {
             free(real_in);
-            pm_buf_free(&out_trimmed);
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' exists and is not a directory", out_dir);
-            return PM_ERR_SAFETY;
+            facet_buf_free(&out_trimmed);
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' exists and is not a directory", out_dir);
+            return FACET_ERR_SAFETY;
         }
         if (out_lst.st_dev == in_st.st_dev && out_lst.st_ino == in_st.st_ino) {
             free(real_in);
-            pm_buf_free(&out_trimmed);
-            pm_err_set(err, PM_ERR_SAFETY, "--out directory '%s' must not equal input directory", out_dir);
-            return PM_ERR_SAFETY;
+            facet_buf_free(&out_trimmed);
+            facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not equal input directory", out_dir);
+            return FACET_ERR_SAFETY;
         }
     } else if (errno != ENOENT && errno != ENOTDIR) {
         int saved_errno = errno;
         free(real_in);
-        pm_buf_free(&out_trimmed);
-        pm_err_set(err, PM_ERR_IO, "cannot inspect --out path '%s': %s",
+        facet_buf_free(&out_trimmed);
+        facet_err_set(err, FACET_ERR_IO, "cannot inspect --out path '%s': %s",
                    out_dir, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
-    pm_buf_t canon_out;
-    pm_buf_init(&canon_out);
-    pm_status_t st = pm_canonicalize_maybe_missing((const char *)out_trimmed.data,
+    facet_buf_t canon_out;
+    facet_buf_init(&canon_out);
+    facet_status_t st = facet_canonicalize_maybe_missing((const char *)out_trimmed.data,
                                                    &canon_out, err);
-    pm_buf_free(&out_trimmed);
-    if (st != PM_OK) {
+    facet_buf_free(&out_trimmed);
+    if (st != FACET_OK) {
         free(real_in);
-        pm_buf_free(&canon_out);
+        facet_buf_free(&canon_out);
         return st;
     }
 
     const char *out_canon_str = (const char *)canon_out.data;
     if (strcmp(real_in, out_canon_str) == 0) {
         free(real_in);
-        pm_buf_free(&canon_out);
-        pm_err_set(err, PM_ERR_SAFETY, "--out directory '%s' must not equal input directory", out_dir);
-        return PM_ERR_SAFETY;
+        facet_buf_free(&canon_out);
+        facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not equal input directory", out_dir);
+        return FACET_ERR_SAFETY;
     }
-    if (pm_path_is_same_or_prefix(real_in, out_canon_str)) {
+    if (facet_path_is_same_or_prefix(real_in, out_canon_str)) {
         free(real_in);
-        pm_buf_free(&canon_out);
-        pm_err_set(err, PM_ERR_SAFETY, "--out directory '%s' must not be nested inside input directory", out_dir);
-        return PM_ERR_SAFETY;
+        facet_buf_free(&canon_out);
+        facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not be nested inside input directory", out_dir);
+        return FACET_ERR_SAFETY;
     }
-    if (pm_path_is_same_or_prefix(out_canon_str, real_in)) {
+    if (facet_path_is_same_or_prefix(out_canon_str, real_in)) {
         free(real_in);
-        pm_buf_free(&canon_out);
-        pm_err_set(err, PM_ERR_SAFETY, "--out directory '%s' must not be an ancestor of input directory", out_dir);
-        return PM_ERR_SAFETY;
+        facet_buf_free(&canon_out);
+        facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not be an ancestor of input directory", out_dir);
+        return FACET_ERR_SAFETY;
     }
 
     (void)out_exists;
     free(real_in);
-    pm_buf_free(&canon_out);
-    return PM_OK;
+    facet_buf_free(&canon_out);
+    return FACET_OK;
 }
 
 /* -------------------------------------------------------------------------
  * Safe relative path traversal (no '..', no symlinks)
  * ------------------------------------------------------------------------- */
 
-static pm_status_t pm_fs_open_parent_at(int root_fd,
+static facet_status_t facet_fs_open_parent_at(int root_fd,
                                         const char *rel_path,
                                         int *out_parent_fd,
                                         const char **out_base,
                                         bool *out_close_parent,
-                                        pm_err_t *err) {
+                                        facet_err_t *err) {
     if (root_fd < 0 || rel_path == NULL || rel_path[0] == '\0') {
-        pm_err_set(err, PM_ERR_SAFETY, "invalid relative path for fd-relative operation");
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "invalid relative path for fd-relative operation");
+        return FACET_ERR_SAFETY;
     }
     if (rel_path[0] == '/') {
-        pm_err_set(err, PM_ERR_SAFETY, "relative path '%s' must not be absolute", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "relative path '%s' must not be absolute", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
     int cur_fd = root_fd;
@@ -455,13 +455,13 @@ static pm_status_t pm_fs_open_parent_at(int root_fd,
                 if (owns_cur) {
                     close(cur_fd);
                 }
-                pm_err_set(err, PM_ERR_SAFETY, "unsafe path component in '%s'", rel_path);
-                return PM_ERR_SAFETY;
+                facet_err_set(err, FACET_ERR_SAFETY, "unsafe path component in '%s'", rel_path);
+                return FACET_ERR_SAFETY;
             }
             *out_parent_fd = cur_fd;
             *out_base = p;
             *out_close_parent = owns_cur;
-            return PM_OK;
+            return FACET_OK;
         }
 
         size_t seg_len = (size_t)(slash - p);
@@ -471,20 +471,20 @@ static pm_status_t pm_fs_open_parent_at(int root_fd,
             if (owns_cur) {
                 close(cur_fd);
             }
-            pm_err_set(err, PM_ERR_SAFETY, "unsafe path segment in '%s'", rel_path);
-            return PM_ERR_SAFETY;
+            facet_err_set(err, FACET_ERR_SAFETY, "unsafe path segment in '%s'", rel_path);
+            return FACET_ERR_SAFETY;
         }
 
         char stack_seg[256];
         char *seg_buf = stack_seg;
         if (seg_len >= sizeof(stack_seg)) {
-            seg_buf = pm_strndup_heap(p, seg_len);
+            seg_buf = facet_strndup_heap(p, seg_len);
             if (seg_buf == NULL) {
                 if (owns_cur) {
                     close(cur_fd);
                 }
-                pm_err_set(err, PM_ERR_NOMEM, "out of memory traversing path");
-                return PM_ERR_NOMEM;
+                facet_err_set(err, FACET_ERR_NOMEM, "out of memory traversing path");
+                return FACET_ERR_NOMEM;
             }
         } else {
             memcpy(seg_buf, p, seg_len);
@@ -501,11 +501,11 @@ static pm_status_t pm_fs_open_parent_at(int root_fd,
         }
         if (next_fd < 0) {
             int code = (saved_errno == ELOOP || saved_errno == ENOTDIR)
-                           ? PM_ERR_SAFETY
-                           : PM_ERR_IO;
-            pm_err_set(err, code, "cannot traverse directory for '%s': %s",
+                           ? FACET_ERR_SAFETY
+                           : FACET_ERR_IO;
+            facet_err_set(err, code, "cannot traverse directory for '%s': %s",
                        rel_path, strerror(saved_errno));
-            return (pm_status_t)code;
+            return (facet_status_t)code;
         }
         cur_fd = next_fd;
         owns_cur = true;
@@ -517,7 +517,7 @@ static pm_status_t pm_fs_open_parent_at(int root_fd,
  * Directory walk & file classification
  * ------------------------------------------------------------------------- */
 
-static bool pm_rel_path_in_dir(pm_slice_t rel_path, pm_slice_t dir) {
+static bool facet_rel_path_in_dir(facet_slice_t rel_path, facet_slice_t dir) {
     if (dir.ptr == NULL || dir.len == 0) {
         return false;
     }
@@ -528,7 +528,7 @@ static bool pm_rel_path_in_dir(pm_slice_t rel_path, pm_slice_t dir) {
            rel_path.ptr[dir.len] == (uint8_t)'/';
 }
 
-static bool pm_has_rewrite_ext(pm_slice_t rel_path, const pm_config_t *config) {
+static bool facet_has_rewrite_ext(facet_slice_t rel_path, const facet_config_t *config) {
     if (config == NULL || config->rewrite_exts == NULL || config->rewrite_ext_count == 0) {
         return false;
     }
@@ -551,39 +551,39 @@ static bool pm_has_rewrite_ext(pm_slice_t rel_path, const pm_config_t *config) {
     if (dot_pos == SIZE_MAX) {
         return false;
     }
-    pm_slice_t ext = {rel_path.ptr + dot_pos, rel_path.len - dot_pos};
+    facet_slice_t ext = {rel_path.ptr + dot_pos, rel_path.len - dot_pos};
     for (size_t i = 0; i < config->rewrite_ext_count; i++) {
-        if (pm_slice_ieq_ascii(ext, config->rewrite_exts[i])) {
+        if (facet_slice_ieq_ascii(ext, config->rewrite_exts[i])) {
             return true;
         }
     }
     return false;
 }
 
-static pm_file_kind_t pm_classify_regular_file(pm_slice_t rel_path,
-                                               const pm_config_t *config,
-                                               pm_slice_t *out_rev_subdir) {
+static facet_file_kind_t facet_classify_regular_file(facet_slice_t rel_path,
+                                               const facet_config_t *config,
+                                               facet_slice_t *out_rev_subdir) {
     out_rev_subdir->ptr = (const uint8_t *)"";
     out_rev_subdir->len = 0;
 
     if (config == NULL) {
-        return PM_FILE_UNTOUCHED;
+        return FACET_FILE_UNTOUCHED;
     }
 
-    if (pm_rel_path_in_dir(rel_path, config->src_dir)) {
-        return PM_FILE_UNTOUCHED;
+    if (facet_rel_path_in_dir(rel_path, config->src_dir)) {
+        return FACET_FILE_UNTOUCHED;
     }
     for (size_t i = 0; i < config->exclude_dir_count; i++) {
-        if (pm_rel_path_in_dir(rel_path, config->exclude_dirs[i])) {
-            return PM_FILE_UNTOUCHED;
+        if (facet_rel_path_in_dir(rel_path, config->exclude_dirs[i])) {
+            return FACET_FILE_UNTOUCHED;
         }
     }
 
-    if (!pm_has_rewrite_ext(rel_path, config)) {
-        return PM_FILE_UNTOUCHED;
+    if (!facet_has_rewrite_ext(rel_path, config)) {
+        return FACET_FILE_UNTOUCHED;
     }
 
-    if (pm_rel_path_in_dir(rel_path, config->rev_dir)) {
+    if (facet_rel_path_in_dir(rel_path, config->rev_dir)) {
         size_t start = config->rev_dir.len + 1;
         size_t last_slash = SIZE_MAX;
         for (size_t i = rel_path.len; i > start; i--) {
@@ -596,175 +596,175 @@ static pm_file_kind_t pm_classify_regular_file(pm_slice_t rel_path,
             out_rev_subdir->ptr = rel_path.ptr + start;
             out_rev_subdir->len = last_slash - start;
         }
-        return PM_FILE_REV_REWRITE;
+        return FACET_FILE_REV_REWRITE;
     }
 
-    return PM_FILE_SITE_REWRITE;
+    return FACET_FILE_SITE_REWRITE;
 }
 
-static pm_status_t pm_readlinkat_buf(int dirfd,
+static facet_status_t facet_readlinkat_buf(int dirfd,
                                      const char *name,
-                                     pm_buf_t *out,
-                                     pm_err_t *err) {
-    pm_buf_reset(out);
+                                     facet_buf_t *out,
+                                     facet_err_t *err) {
+    facet_buf_reset(out);
     size_t cap = 256;
     for (;;) {
-        if (!pm_buf_reserve(out, cap)) {
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory reading symlink target");
-            return PM_ERR_NOMEM;
+        if (!facet_buf_reserve(out, cap)) {
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory reading symlink target");
+            return FACET_ERR_NOMEM;
         }
         ssize_t n = readlinkat(dirfd, name, (char *)out->data, cap - 1);
         if (n < 0) {
-            pm_err_set(err, PM_ERR_IO, "readlinkat('%s') failed: %s", name, strerror(errno));
-            return PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "readlinkat('%s') failed: %s", name, strerror(errno));
+            return FACET_ERR_IO;
         }
         if ((size_t)n < cap - 1) {
             out->len = (size_t)n;
             out->data[out->len] = '\0';
-            return PM_OK;
+            return FACET_OK;
         }
         size_t next_cap = 0;
-        if (!pm_mul_size(cap, 2, &next_cap)) {
-            pm_err_set(err, PM_ERR_OVERFLOW, "symlink target too long");
-            return PM_ERR_OVERFLOW;
+        if (!facet_mul_size(cap, 2, &next_cap)) {
+            facet_err_set(err, FACET_ERR_OVERFLOW, "symlink target too long");
+            return FACET_ERR_OVERFLOW;
         }
         cap = next_cap;
     }
 }
 
 typedef struct {
-    const pm_config_t *config;
-    pm_arena_t *arena;
+    const facet_config_t *config;
+    facet_arena_t *arena;
     const char *input_real_path;
-    pm_dir_entry_t *dirs;   /* stb_ds dynamic array */
-    pm_file_entry_t *files; /* stb_ds dynamic array */
-} pm_walk_ctx_t;
+    facet_dir_entry_t *dirs;   /* stb_ds dynamic array */
+    facet_file_entry_t *files; /* stb_ds dynamic array */
+} facet_walk_ctx_t;
 
-static pm_status_t pm_validate_symlink_inside_root(const pm_walk_ctx_t *ctx,
+static facet_status_t facet_validate_symlink_inside_root(const facet_walk_ctx_t *ctx,
                                                    const char *rel_prefix,
                                                    const char *rel_path,
                                                    const char *target,
-                                                   pm_err_t *err) {
+                                                   facet_err_t *err) {
     if (target[0] == '\0') {
-        pm_err_set(err, PM_ERR_SAFETY, "empty symlink target at '%s'", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "empty symlink target at '%s'", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
-    pm_buf_t resolved;
-    pm_buf_init(&resolved);
+    facet_buf_t resolved;
+    facet_buf_init(&resolved);
 
     if (target[0] == '/') {
-        if (!pm_cwk_normalize_buf(target, &resolved)) {
-            pm_buf_free(&resolved);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory validating symlink");
-            return PM_ERR_NOMEM;
+        if (!facet_cwk_normalize_buf(target, &resolved)) {
+            facet_buf_free(&resolved);
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory validating symlink");
+            return FACET_ERR_NOMEM;
         }
     } else {
-        pm_buf_t link_dir;
-        pm_buf_init(&link_dir);
-        bool ok = pm_buf_append_cstr(&link_dir, ctx->input_real_path);
+        facet_buf_t link_dir;
+        facet_buf_init(&link_dir);
+        bool ok = facet_buf_append_cstr(&link_dir, ctx->input_real_path);
         if (ok && rel_prefix[0] != '\0') {
             if (link_dir.len == 0 || link_dir.data[link_dir.len - 1] != (uint8_t)'/') {
-                ok = pm_buf_append_byte(&link_dir, (uint8_t)'/');
+                ok = facet_buf_append_byte(&link_dir, (uint8_t)'/');
             }
             if (ok) {
-                ok = pm_buf_append_cstr(&link_dir, rel_prefix);
+                ok = facet_buf_append_cstr(&link_dir, rel_prefix);
             }
         }
         if (ok) {
-            ok = pm_buf_append_nul(&link_dir);
+            ok = facet_buf_append_nul(&link_dir);
         }
-        if (!ok || !pm_cwk_absolute_buf((const char *)link_dir.data, target, &resolved)) {
-            pm_buf_free(&link_dir);
-            pm_buf_free(&resolved);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory validating symlink");
-            return PM_ERR_NOMEM;
+        if (!ok || !facet_cwk_absolute_buf((const char *)link_dir.data, target, &resolved)) {
+            facet_buf_free(&link_dir);
+            facet_buf_free(&resolved);
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory validating symlink");
+            return FACET_ERR_NOMEM;
         }
-        pm_buf_free(&link_dir);
+        facet_buf_free(&link_dir);
     }
 
-    if (!pm_path_is_same_or_prefix(ctx->input_real_path, (const char *)resolved.data)) {
-        pm_buf_free(&resolved);
-        pm_err_set(err, PM_ERR_SAFETY,
+    if (!facet_path_is_same_or_prefix(ctx->input_real_path, (const char *)resolved.data)) {
+        facet_buf_free(&resolved);
+        facet_err_set(err, FACET_ERR_SAFETY,
                    "symlink '%s' escapes input directory", rel_path);
-        return PM_ERR_SAFETY;
+        return FACET_ERR_SAFETY;
     }
-    pm_buf_free(&resolved);
+    facet_buf_free(&resolved);
 
     /* Defense-in-depth: if the symlink resolves on disk (e.g. chained symlinks),
      * verify realpath also stays strictly inside input_real_path. */
-    pm_buf_t full_link;
-    pm_buf_init(&full_link);
-    bool ok = pm_buf_append_cstr(&full_link, ctx->input_real_path);
+    facet_buf_t full_link;
+    facet_buf_init(&full_link);
+    bool ok = facet_buf_append_cstr(&full_link, ctx->input_real_path);
     if (ok && (full_link.len == 0 || full_link.data[full_link.len - 1] != (uint8_t)'/')) {
-        ok = pm_buf_append_byte(&full_link, (uint8_t)'/');
+        ok = facet_buf_append_byte(&full_link, (uint8_t)'/');
     }
     if (ok) {
-        ok = pm_buf_append_cstr(&full_link, rel_path) && pm_buf_append_nul(&full_link);
+        ok = facet_buf_append_cstr(&full_link, rel_path) && facet_buf_append_nul(&full_link);
     }
     if (!ok) {
-        pm_buf_free(&full_link);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory validating symlink");
-        return PM_ERR_NOMEM;
+        facet_buf_free(&full_link);
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory validating symlink");
+        return FACET_ERR_NOMEM;
     }
 
     char *real_target = realpath((const char *)full_link.data, NULL);
     int real_errno = errno;
-    pm_buf_free(&full_link);
+    facet_buf_free(&full_link);
     if (real_target != NULL) {
-        bool inside = pm_path_is_same_or_prefix(ctx->input_real_path, real_target);
+        bool inside = facet_path_is_same_or_prefix(ctx->input_real_path, real_target);
         free(real_target);
         if (!inside) {
-            pm_err_set(err, PM_ERR_SAFETY,
+            facet_err_set(err, FACET_ERR_SAFETY,
                        "symlink '%s' resolves outside input directory", rel_path);
-            return PM_ERR_SAFETY;
+            return FACET_ERR_SAFETY;
         }
     } else if (real_errno == ELOOP) {
-        pm_err_set(err, PM_ERR_SAFETY, "symlink loop detected at '%s'", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "symlink loop detected at '%s'", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
-    return PM_OK;
+    return FACET_OK;
 }
 
-static pm_status_t pm_walk_dir(pm_walk_ctx_t *ctx,
+static facet_status_t facet_walk_dir(facet_walk_ctx_t *ctx,
                                int dirfd,
                                const char *rel_prefix,
                                size_t depth,
-                               pm_err_t *err) {
-    if (depth > PM_MAX_WALK_DEPTH) {
-        pm_err_set(err, PM_ERR_SAFETY, "input directory nesting exceeds limit (%zu)",
-                   PM_MAX_WALK_DEPTH);
-        return PM_ERR_SAFETY;
+                               facet_err_t *err) {
+    if (depth > FACET_MAX_WALK_DEPTH) {
+        facet_err_set(err, FACET_ERR_SAFETY, "input directory nesting exceeds limit (%zu)",
+                   FACET_MAX_WALK_DEPTH);
+        return FACET_ERR_SAFETY;
     }
 
     int dup_fd = fcntl(dirfd, F_DUPFD_CLOEXEC, 0);
     if (dup_fd < 0) {
-        pm_err_set(err, PM_ERR_IO, "fcntl(F_DUPFD_CLOEXEC) failed: %s", strerror(errno));
-        return PM_ERR_IO;
+        facet_err_set(err, FACET_ERR_IO, "fcntl(F_DUPFD_CLOEXEC) failed: %s", strerror(errno));
+        return FACET_ERR_IO;
     }
 
     DIR *d = fdopendir(dup_fd);
     if (d == NULL) {
         int saved_errno = errno;
         close(dup_fd);
-        pm_err_set(err, PM_ERR_IO, "fdopendir failed: %s", strerror(saved_errno));
-        return PM_ERR_IO;
+        facet_err_set(err, FACET_ERR_IO, "fdopendir failed: %s", strerror(saved_errno));
+        return FACET_ERR_IO;
     }
 
-    pm_buf_t rel_buf;
-    pm_buf_init(&rel_buf);
-    pm_buf_t link_buf;
-    pm_buf_init(&link_buf);
-    pm_status_t status = PM_OK;
+    facet_buf_t rel_buf;
+    facet_buf_init(&rel_buf);
+    facet_buf_t link_buf;
+    facet_buf_init(&link_buf);
+    facet_status_t status = FACET_OK;
 
     for (;;) {
         errno = 0;
         struct dirent *de = readdir(d);
         if (de == NULL) {
             if (errno != 0) {
-                pm_err_set(err, PM_ERR_IO, "readdir failed: %s", strerror(errno));
-                status = PM_ERR_IO;
+                facet_err_set(err, FACET_ERR_IO, "readdir failed: %s", strerror(errno));
+                status = FACET_ERR_IO;
             }
             break;
         }
@@ -774,43 +774,43 @@ static pm_status_t pm_walk_dir(pm_walk_ctx_t *ctx,
             continue;
         }
         if (strchr(name, '/') != NULL) {
-            pm_err_set(err, PM_ERR_SAFETY, "illegal '/' in directory entry name");
-            status = PM_ERR_SAFETY;
+            facet_err_set(err, FACET_ERR_SAFETY, "illegal '/' in directory entry name");
+            status = FACET_ERR_SAFETY;
             break;
         }
 
-        pm_buf_reset(&rel_buf);
+        facet_buf_reset(&rel_buf);
         bool ok = true;
         if (rel_prefix[0] != '\0') {
-            ok = pm_buf_append_cstr(&rel_buf, rel_prefix) &&
-                 pm_buf_append_byte(&rel_buf, (uint8_t)'/');
+            ok = facet_buf_append_cstr(&rel_buf, rel_prefix) &&
+                 facet_buf_append_byte(&rel_buf, (uint8_t)'/');
         }
         if (ok) {
-            ok = pm_buf_append_cstr(&rel_buf, name) && pm_buf_append_nul(&rel_buf);
+            ok = facet_buf_append_cstr(&rel_buf, name) && facet_buf_append_nul(&rel_buf);
         }
         if (!ok) {
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory building relative path");
-            status = PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory building relative path");
+            status = FACET_ERR_NOMEM;
             break;
         }
 
         struct stat st;
         if (fstatat(dirfd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
-            pm_err_set(err, PM_ERR_IO, "fstatat('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "fstatat('%s') failed: %s",
                        (const char *)rel_buf.data, strerror(errno));
-            status = PM_ERR_IO;
+            status = FACET_ERR_IO;
             break;
         }
 
         if (S_ISDIR(st.st_mode)) {
-            char *rel_copy = pm_arena_strndup(ctx->arena, pm_buf_as_slice(&rel_buf));
+            char *rel_copy = facet_arena_strndup(ctx->arena, facet_buf_as_slice(&rel_buf));
             if (rel_copy == NULL) {
-                pm_err_set(err, PM_ERR_NOMEM, "out of memory recording directory");
-                status = PM_ERR_NOMEM;
+                facet_err_set(err, FACET_ERR_NOMEM, "out of memory recording directory");
+                status = FACET_ERR_NOMEM;
                 break;
             }
-            pm_dir_entry_t entry;
-            entry.rel_path = pm_slice_from_bytes(rel_copy, rel_buf.len);
+            facet_dir_entry_t entry;
+            entry.rel_path = facet_slice_from_bytes(rel_copy, rel_buf.len);
             entry.mode = (mode_t)(st.st_mode & 07777u);
             arrput(ctx->dirs, entry);
 
@@ -819,134 +819,134 @@ static pm_status_t pm_walk_dir(pm_walk_ctx_t *ctx,
             if (child_fd < 0) {
                 int saved_errno = errno;
                 int code = (saved_errno == ELOOP || saved_errno == ENOTDIR)
-                               ? PM_ERR_SAFETY
-                               : PM_ERR_IO;
-                pm_err_set(err, code, "openat('%s') failed: %s",
+                               ? FACET_ERR_SAFETY
+                               : FACET_ERR_IO;
+                facet_err_set(err, code, "openat('%s') failed: %s",
                            rel_copy, strerror(saved_errno));
-                status = (pm_status_t)code;
+                status = (facet_status_t)code;
                 break;
             }
 
-            status = pm_walk_dir(ctx, child_fd, rel_copy, depth + 1, err);
+            status = facet_walk_dir(ctx, child_fd, rel_copy, depth + 1, err);
             close(child_fd);
-            if (status != PM_OK) {
+            if (status != FACET_OK) {
                 break;
             }
         } else if (S_ISLNK(st.st_mode)) {
-            status = pm_readlinkat_buf(dirfd, name, &link_buf, err);
-            if (status != PM_OK) {
+            status = facet_readlinkat_buf(dirfd, name, &link_buf, err);
+            if (status != FACET_OK) {
                 break;
             }
-            status = pm_validate_symlink_inside_root(ctx, rel_prefix,
+            status = facet_validate_symlink_inside_root(ctx, rel_prefix,
                                                      (const char *)rel_buf.data,
                                                      (const char *)link_buf.data,
                                                      err);
-            if (status != PM_OK) {
+            if (status != FACET_OK) {
                 break;
             }
 
-            char *rel_copy = pm_arena_strndup(ctx->arena, pm_buf_as_slice(&rel_buf));
-            char *tgt_copy = pm_arena_strndup(ctx->arena, pm_buf_as_slice(&link_buf));
+            char *rel_copy = facet_arena_strndup(ctx->arena, facet_buf_as_slice(&rel_buf));
+            char *tgt_copy = facet_arena_strndup(ctx->arena, facet_buf_as_slice(&link_buf));
             if (rel_copy == NULL || tgt_copy == NULL) {
-                pm_err_set(err, PM_ERR_NOMEM, "out of memory recording symlink");
-                status = PM_ERR_NOMEM;
+                facet_err_set(err, FACET_ERR_NOMEM, "out of memory recording symlink");
+                status = FACET_ERR_NOMEM;
                 break;
             }
 
-            pm_file_entry_t entry;
+            facet_file_entry_t entry;
             memset(&entry, 0, sizeof(entry));
-            entry.rel_path = pm_slice_from_bytes(rel_copy, rel_buf.len);
-            entry.rev_subdir = pm_slice_from_bytes("", 0);
-            entry.symlink_target = pm_slice_from_bytes(tgt_copy, link_buf.len);
+            entry.rel_path = facet_slice_from_bytes(rel_copy, rel_buf.len);
+            entry.rev_subdir = facet_slice_from_bytes("", 0);
+            entry.symlink_target = facet_slice_from_bytes(tgt_copy, link_buf.len);
             entry.mode = 0;
             entry.size = 0;
-            entry.kind = PM_FILE_UNTOUCHED;
+            entry.kind = FACET_FILE_UNTOUCHED;
             entry.is_symlink = true;
             arrput(ctx->files, entry);
         } else if (S_ISREG(st.st_mode)) {
-            char *rel_copy = pm_arena_strndup(ctx->arena, pm_buf_as_slice(&rel_buf));
+            char *rel_copy = facet_arena_strndup(ctx->arena, facet_buf_as_slice(&rel_buf));
             if (rel_copy == NULL) {
-                pm_err_set(err, PM_ERR_NOMEM, "out of memory recording file");
-                status = PM_ERR_NOMEM;
+                facet_err_set(err, FACET_ERR_NOMEM, "out of memory recording file");
+                status = FACET_ERR_NOMEM;
                 break;
             }
-            pm_slice_t rel_slice = pm_slice_from_bytes(rel_copy, rel_buf.len);
-            pm_slice_t raw_rev_subdir = {NULL, 0};
-            pm_file_kind_t kind = pm_classify_regular_file(rel_slice, ctx->config, &raw_rev_subdir);
+            facet_slice_t rel_slice = facet_slice_from_bytes(rel_copy, rel_buf.len);
+            facet_slice_t raw_rev_subdir = {NULL, 0};
+            facet_file_kind_t kind = facet_classify_regular_file(rel_slice, ctx->config, &raw_rev_subdir);
 
-            pm_slice_t rev_subdir = pm_slice_from_bytes("", 0);
-            if (kind == PM_FILE_REV_REWRITE && raw_rev_subdir.len > 0) {
-                char *sub_copy = pm_arena_strndup(ctx->arena, raw_rev_subdir);
+            facet_slice_t rev_subdir = facet_slice_from_bytes("", 0);
+            if (kind == FACET_FILE_REV_REWRITE && raw_rev_subdir.len > 0) {
+                char *sub_copy = facet_arena_strndup(ctx->arena, raw_rev_subdir);
                 if (sub_copy == NULL) {
-                    pm_err_set(err, PM_ERR_NOMEM, "out of memory recording rev_subdir");
-                    status = PM_ERR_NOMEM;
+                    facet_err_set(err, FACET_ERR_NOMEM, "out of memory recording rev_subdir");
+                    status = FACET_ERR_NOMEM;
                     break;
                 }
-                rev_subdir = pm_slice_from_bytes(sub_copy, raw_rev_subdir.len);
+                rev_subdir = facet_slice_from_bytes(sub_copy, raw_rev_subdir.len);
             }
 
-            pm_file_entry_t entry;
+            facet_file_entry_t entry;
             memset(&entry, 0, sizeof(entry));
             entry.rel_path = rel_slice;
             entry.rev_subdir = rev_subdir;
-            entry.symlink_target = pm_slice_from_bytes("", 0);
+            entry.symlink_target = facet_slice_from_bytes("", 0);
             entry.mode = (mode_t)(st.st_mode & 07777u);
             entry.size = st.st_size;
             entry.kind = kind;
             entry.is_symlink = false;
             arrput(ctx->files, entry);
         } else {
-            pm_err_set(err, PM_ERR_SAFETY,
+            facet_err_set(err, FACET_ERR_SAFETY,
                        "unsupported non-regular file '%s' in input directory",
                        (const char *)rel_buf.data);
-            status = PM_ERR_SAFETY;
+            status = FACET_ERR_SAFETY;
             break;
         }
     }
 
-    pm_buf_free(&link_buf);
-    pm_buf_free(&rel_buf);
+    facet_buf_free(&link_buf);
+    facet_buf_free(&rel_buf);
     closedir(d);
     return status;
 }
 
-static int pm_cmp_dir_entry(const void *a, const void *b) {
-    const pm_dir_entry_t *da = (const pm_dir_entry_t *)a;
-    const pm_dir_entry_t *db = (const pm_dir_entry_t *)b;
-    return pm_slice_cmp(da->rel_path, db->rel_path);
+static int facet_cmp_dir_entry(const void *a, const void *b) {
+    const facet_dir_entry_t *da = (const facet_dir_entry_t *)a;
+    const facet_dir_entry_t *db = (const facet_dir_entry_t *)b;
+    return facet_slice_cmp(da->rel_path, db->rel_path);
 }
 
-static int pm_cmp_file_entry(const void *a, const void *b) {
-    const pm_file_entry_t *fa = (const pm_file_entry_t *)a;
-    const pm_file_entry_t *fb = (const pm_file_entry_t *)b;
-    return pm_slice_cmp(fa->rel_path, fb->rel_path);
+static int facet_cmp_file_entry(const void *a, const void *b) {
+    const facet_file_entry_t *fa = (const facet_file_entry_t *)a;
+    const facet_file_entry_t *fb = (const facet_file_entry_t *)b;
+    return facet_slice_cmp(fa->rel_path, fb->rel_path);
 }
 
-pm_status_t pm_fs_discover(const char *input_dir,
-                           const pm_config_t *config,
-                           pm_arena_t *arena,
-                           pm_tree_t *tree,
-                           pm_err_t *err) {
+facet_status_t facet_fs_discover(const char *input_dir,
+                           const facet_config_t *config,
+                           facet_arena_t *arena,
+                           facet_tree_t *tree,
+                           facet_err_t *err) {
     if (input_dir == NULL || input_dir[0] == '\0' || arena == NULL || tree == NULL) {
-        pm_err_set(err, PM_ERR_USAGE, "invalid arguments to pm_fs_discover");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "invalid arguments to facet_fs_discover");
+        return FACET_ERR_USAGE;
     }
-    pm_tree_init(tree);
+    facet_tree_init(tree);
 
     char *real_in = realpath(input_dir, NULL);
     if (real_in == NULL) {
-        pm_err_set(err, PM_ERR_IO, "cannot resolve input directory '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot resolve input directory '%s': %s",
                    input_dir, strerror(errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     int root_fd = open(real_in, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (root_fd < 0) {
         int saved_errno = errno;
         free(real_in);
-        pm_err_set(err, PM_ERR_IO, "cannot open input directory '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot open input directory '%s': %s",
                    input_dir, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     struct stat root_st;
@@ -954,27 +954,27 @@ pm_status_t pm_fs_discover(const char *input_dir,
         int saved_errno = errno;
         close(root_fd);
         free(real_in);
-        pm_err_set(err, PM_ERR_IO, "fstat on input directory '%s' failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "fstat on input directory '%s' failed: %s",
                    input_dir, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
-    char *arena_real = pm_arena_strdup(arena, real_in);
+    char *arena_real = facet_arena_strdup(arena, real_in);
     free(real_in);
     if (arena_real == NULL) {
         close(root_fd);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory storing input root path");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory storing input root path");
+        return FACET_ERR_NOMEM;
     }
 
-    pm_walk_ctx_t ctx;
+    facet_walk_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.config = config;
     ctx.arena = arena;
     ctx.input_real_path = arena_real;
 
-    pm_status_t st = pm_walk_dir(&ctx, root_fd, "", 0, err);
-    if (st != PM_OK) {
+    facet_status_t st = facet_walk_dir(&ctx, root_fd, "", 0, err);
+    if (st != FACET_OK) {
         arrfree(ctx.dirs);
         arrfree(ctx.files);
         close(root_fd);
@@ -985,48 +985,48 @@ pm_status_t pm_fs_discover(const char *input_dir,
     size_t file_count = arrlenu(ctx.files);
 
     if (dir_count > 1) {
-        qsort(ctx.dirs, dir_count, sizeof(pm_dir_entry_t), pm_cmp_dir_entry);
+        qsort(ctx.dirs, dir_count, sizeof(facet_dir_entry_t), facet_cmp_dir_entry);
     }
     if (file_count > 1) {
-        qsort(ctx.files, file_count, sizeof(pm_file_entry_t), pm_cmp_file_entry);
+        qsort(ctx.files, file_count, sizeof(facet_file_entry_t), facet_cmp_file_entry);
     }
 
     if (dir_count > 0) {
         size_t bytes = 0;
-        if (!pm_mul_size(dir_count, sizeof(pm_dir_entry_t), &bytes)) {
+        if (!facet_mul_size(dir_count, sizeof(facet_dir_entry_t), &bytes)) {
             arrfree(ctx.dirs);
             arrfree(ctx.files);
             close(root_fd);
-            pm_err_set(err, PM_ERR_OVERFLOW, "directory list overflow");
-            return PM_ERR_OVERFLOW;
+            facet_err_set(err, FACET_ERR_OVERFLOW, "directory list overflow");
+            return FACET_ERR_OVERFLOW;
         }
-        tree->dirs = pm_arena_memdup(arena, ctx.dirs, bytes);
+        tree->dirs = facet_arena_memdup(arena, ctx.dirs, bytes);
         if (tree->dirs == NULL) {
             arrfree(ctx.dirs);
             arrfree(ctx.files);
             close(root_fd);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory copying directory list");
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory copying directory list");
+            return FACET_ERR_NOMEM;
         }
         tree->dir_count = dir_count;
     }
 
     if (file_count > 0) {
         size_t bytes = 0;
-        if (!pm_mul_size(file_count, sizeof(pm_file_entry_t), &bytes)) {
+        if (!facet_mul_size(file_count, sizeof(facet_file_entry_t), &bytes)) {
             arrfree(ctx.dirs);
             arrfree(ctx.files);
             close(root_fd);
-            pm_err_set(err, PM_ERR_OVERFLOW, "file list overflow");
-            return PM_ERR_OVERFLOW;
+            facet_err_set(err, FACET_ERR_OVERFLOW, "file list overflow");
+            return FACET_ERR_OVERFLOW;
         }
-        tree->files = pm_arena_memdup(arena, ctx.files, bytes);
+        tree->files = facet_arena_memdup(arena, ctx.files, bytes);
         if (tree->files == NULL) {
             arrfree(ctx.dirs);
             arrfree(ctx.files);
             close(root_fd);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory copying file list");
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory copying file list");
+            return FACET_ERR_NOMEM;
         }
         tree->file_count = file_count;
     }
@@ -1037,15 +1037,15 @@ pm_status_t pm_fs_discover(const char *input_dir,
     tree->input_real_path = arena_real;
     tree->input_root_mode = (mode_t)(root_st.st_mode & 07777u);
     tree->input_root_fd = root_fd;
-    return PM_OK;
+    return FACET_OK;
 }
 
 /* -------------------------------------------------------------------------
  * Recursive fd-based directory removal (never follows symlinks)
  * ------------------------------------------------------------------------- */
 
-static void pm_rm_rf_fd(int dirfd, size_t depth) {
-    if (dirfd < 0 || depth > PM_MAX_WALK_DEPTH) {
+static void facet_rm_rf_fd(int dirfd, size_t depth) {
+    if (dirfd < 0 || depth > FACET_MAX_WALK_DEPTH) {
         return;
     }
 
@@ -1082,7 +1082,7 @@ static void pm_rm_rf_fd(int dirfd, size_t depth) {
             }
             if (child_fd >= 0) {
                 (void)fchmod(child_fd, 0700);
-                pm_rm_rf_fd(child_fd, depth + 1);
+                facet_rm_rf_fd(child_fd, depth + 1);
                 close(child_fd);
             }
             if (unlinkat(dirfd, name, AT_REMOVEDIR) != 0 && errno == EACCES) {
@@ -1100,7 +1100,7 @@ static void pm_rm_rf_fd(int dirfd, size_t depth) {
     closedir(d);
 }
 
-static void pm_rm_rf_path(const char *path) {
+static void facet_rm_rf_path(const char *path) {
     if (path == NULL || path[0] == '\0') {
         return;
     }
@@ -1111,7 +1111,7 @@ static void pm_rm_rf_path(const char *path) {
     }
     if (fd >= 0) {
         (void)fchmod(fd, 0700);
-        pm_rm_rf_fd(fd, 0);
+        facet_rm_rf_fd(fd, 0);
         close(fd);
     }
     (void)rmdir(path);
@@ -1121,26 +1121,26 @@ static void pm_rm_rf_path(const char *path) {
  * mkdir -p helper for staging parent directory
  * ------------------------------------------------------------------------- */
 
-static pm_status_t pm_mkdir_p(const char *path, mode_t mode, pm_err_t *err) {
+static facet_status_t facet_mkdir_p(const char *path, mode_t mode, facet_err_t *err) {
     if (path == NULL || path[0] == '\0' || strcmp(path, ".") == 0 || strcmp(path, "/") == 0) {
-        return PM_OK;
+        return FACET_OK;
     }
 
     struct stat st;
     if (stat(path, &st) == 0) {
         if (!S_ISDIR(st.st_mode)) {
-            pm_err_set(err, PM_ERR_SAFETY, "parent path '%s' exists and is not a directory", path);
-            return PM_ERR_SAFETY;
+            facet_err_set(err, FACET_ERR_SAFETY, "parent path '%s' exists and is not a directory", path);
+            return FACET_ERR_SAFETY;
         }
-        return PM_OK;
+        return FACET_OK;
     }
 
-    pm_buf_t buf;
-    pm_buf_init(&buf);
-    if (!pm_trim_trailing_slashes_copy(path, &buf)) {
-        pm_buf_free(&buf);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory creating parent directory");
-        return PM_ERR_NOMEM;
+    facet_buf_t buf;
+    facet_buf_init(&buf);
+    if (!facet_trim_trailing_slashes_copy(path, &buf)) {
+        facet_buf_free(&buf);
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory creating parent directory");
+        return FACET_ERR_NOMEM;
     }
 
     for (size_t i = 1; i < buf.len; i++) {
@@ -1148,10 +1148,10 @@ static pm_status_t pm_mkdir_p(const char *path, mode_t mode, pm_err_t *err) {
             buf.data[i] = '\0';
             if (mkdir((const char *)buf.data, mode) != 0 && errno != EEXIST) {
                 int saved_errno = errno;
-                pm_err_set(err, PM_ERR_IO, "mkdir('%s') failed: %s",
+                facet_err_set(err, FACET_ERR_IO, "mkdir('%s') failed: %s",
                            (const char *)buf.data, strerror(saved_errno));
-                pm_buf_free(&buf);
-                return PM_ERR_IO;
+                facet_buf_free(&buf);
+                return FACET_ERR_IO;
             }
             buf.data[i] = (uint8_t)'/';
         }
@@ -1159,28 +1159,28 @@ static pm_status_t pm_mkdir_p(const char *path, mode_t mode, pm_err_t *err) {
 
     if (mkdir((const char *)buf.data, mode) != 0 && errno != EEXIST) {
         int saved_errno = errno;
-        pm_err_set(err, PM_ERR_IO, "mkdir('%s') failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "mkdir('%s') failed: %s",
                    (const char *)buf.data, strerror(saved_errno));
-        pm_buf_free(&buf);
-        return PM_ERR_IO;
+        facet_buf_free(&buf);
+        return FACET_ERR_IO;
     }
 
     if (stat((const char *)buf.data, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        pm_err_set(err, PM_ERR_SAFETY, "parent path '%s' is not a directory",
+        facet_err_set(err, FACET_ERR_SAFETY, "parent path '%s' is not a directory",
                    (const char *)buf.data);
-        pm_buf_free(&buf);
-        return PM_ERR_SAFETY;
+        facet_buf_free(&buf);
+        return FACET_ERR_SAFETY;
     }
 
-    pm_buf_free(&buf);
-    return PM_OK;
+    facet_buf_free(&buf);
+    return FACET_OK;
 }
 
 /* -------------------------------------------------------------------------
  * Atomic --out staging
  * ------------------------------------------------------------------------- */
 
-static void pm_stage_free_fields(pm_stage_t *stage) {
+static void facet_stage_free_fields(facet_stage_t *stage) {
     if (stage->stage_root_fd >= 0) {
         close(stage->stage_root_fd);
         stage->stage_root_fd = -1;
@@ -1202,126 +1202,126 @@ static void pm_stage_free_fields(pm_stage_t *stage) {
     stage->active = false;
 }
 
-pm_status_t pm_fs_stage_begin(const char *out_dir,
-                              const pm_tree_t *tree,
-                              pm_stage_t *stage,
-                              pm_err_t *err) {
+facet_status_t facet_fs_stage_begin(const char *out_dir,
+                              const facet_tree_t *tree,
+                              facet_stage_t *stage,
+                              facet_err_t *err) {
     if (out_dir == NULL || out_dir[0] == '\0' || tree == NULL || stage == NULL) {
-        pm_err_set(err, PM_ERR_USAGE, "invalid arguments to pm_fs_stage_begin");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "invalid arguments to facet_fs_stage_begin");
+        return FACET_ERR_USAGE;
     }
-    pm_stage_init(stage);
+    facet_stage_init(stage);
 
-    pm_buf_t out_clean;
-    pm_buf_init(&out_clean);
-    if (!pm_trim_trailing_slashes_copy(out_dir, &out_clean)) {
-        pm_buf_free(&out_clean);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory preparing --out path");
-        return PM_ERR_NOMEM;
+    facet_buf_t out_clean;
+    facet_buf_init(&out_clean);
+    if (!facet_trim_trailing_slashes_copy(out_dir, &out_clean)) {
+        facet_buf_free(&out_clean);
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory preparing --out path");
+        return FACET_ERR_NOMEM;
     }
     if (strcmp((const char *)out_clean.data, "/") == 0) {
-        pm_buf_free(&out_clean);
-        pm_err_set(err, PM_ERR_SAFETY, "--out directory must not be '/'");
-        return PM_ERR_SAFETY;
+        facet_buf_free(&out_clean);
+        facet_err_set(err, FACET_ERR_SAFETY, "--out directory must not be '/'");
+        return FACET_ERR_SAFETY;
     }
 
     /* Fail fast if out_dir exists as a symlink or non-directory */
     struct stat out_lst;
     if (lstat((const char *)out_clean.data, &out_lst) == 0) {
         if (S_ISLNK(out_lst.st_mode)) {
-            pm_buf_free(&out_clean);
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' must not be a symlink", out_dir);
-            return PM_ERR_SAFETY;
+            facet_buf_free(&out_clean);
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' must not be a symlink", out_dir);
+            return FACET_ERR_SAFETY;
         }
         if (!S_ISDIR(out_lst.st_mode)) {
-            pm_buf_free(&out_clean);
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' exists and is not a directory", out_dir);
-            return PM_ERR_SAFETY;
+            facet_buf_free(&out_clean);
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' exists and is not a directory", out_dir);
+            return FACET_ERR_SAFETY;
         }
     } else if (errno != ENOENT) {
         int saved_errno = errno;
-        pm_buf_free(&out_clean);
-        pm_err_set(err, PM_ERR_IO, "cannot inspect --out path '%s': %s",
+        facet_buf_free(&out_clean);
+        facet_err_set(err, FACET_ERR_IO, "cannot inspect --out path '%s': %s",
                    out_dir, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     const char *out_str = (const char *)out_clean.data;
     const char *last_slash = strrchr(out_str, '/');
     char *parent = NULL;
     if (last_slash == NULL) {
-        parent = pm_strdup_heap(".");
+        parent = facet_strdup_heap(".");
     } else if (last_slash == out_str) {
-        parent = pm_strdup_heap("/");
+        parent = facet_strdup_heap("/");
     } else {
-        parent = pm_strndup_heap(out_str, (size_t)(last_slash - out_str));
+        parent = facet_strndup_heap(out_str, (size_t)(last_slash - out_str));
     }
-    char *out_copy = pm_strdup_heap(out_str);
-    pm_buf_free(&out_clean);
+    char *out_copy = facet_strdup_heap(out_str);
+    facet_buf_free(&out_clean);
 
     if (parent == NULL || out_copy == NULL) {
         free(parent);
         free(out_copy);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory allocating staging paths");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory allocating staging paths");
+        return FACET_ERR_NOMEM;
     }
 
-    pm_status_t st = pm_mkdir_p(parent, 0755, err);
-    if (st != PM_OK) {
+    facet_status_t st = facet_mkdir_p(parent, 0755, err);
+    if (st != FACET_OK) {
         free(parent);
         free(out_copy);
         return st;
     }
 
-    pm_buf_t tmpl;
-    pm_buf_init(&tmpl);
-    bool ok = pm_buf_append_cstr(&tmpl, parent);
+    facet_buf_t tmpl;
+    facet_buf_init(&tmpl);
+    bool ok = facet_buf_append_cstr(&tmpl, parent);
     if (ok && (tmpl.len == 0 || tmpl.data[tmpl.len - 1] != (uint8_t)'/')) {
-        ok = pm_buf_append_byte(&tmpl, (uint8_t)'/');
+        ok = facet_buf_append_byte(&tmpl, (uint8_t)'/');
     }
     if (ok) {
-        ok = pm_buf_append_cstr(&tmpl, ".premap-stage-XXXXXX") && pm_buf_append_nul(&tmpl);
+        ok = facet_buf_append_cstr(&tmpl, ".facet-stage-XXXXXX") && facet_buf_append_nul(&tmpl);
     }
     if (!ok) {
-        pm_buf_free(&tmpl);
+        facet_buf_free(&tmpl);
         free(parent);
         free(out_copy);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory creating staging template");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory creating staging template");
+        return FACET_ERR_NOMEM;
     }
 
     char *created = mkdtemp((char *)tmpl.data);
     if (created == NULL) {
         int saved_errno = errno;
-        pm_err_set(err, PM_ERR_IO, "mkdtemp in '%s' failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "mkdtemp in '%s' failed: %s",
                    parent, strerror(saved_errno));
-        pm_buf_free(&tmpl);
+        facet_buf_free(&tmpl);
         free(parent);
         free(out_copy);
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
-    char *stage_dir = pm_strdup_heap(created);
+    char *stage_dir = facet_strdup_heap(created);
     if (stage_dir == NULL) {
-        pm_rm_rf_path(created);
-        pm_buf_free(&tmpl);
+        facet_rm_rf_path(created);
+        facet_buf_free(&tmpl);
         free(parent);
         free(out_copy);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory storing staging path");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory storing staging path");
+        return FACET_ERR_NOMEM;
     }
-    pm_buf_free(&tmpl);
+    facet_buf_free(&tmpl);
 
     int stage_fd = open(stage_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (stage_fd < 0) {
         int saved_errno = errno;
-        pm_err_set(err, PM_ERR_IO, "cannot open staging directory '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot open staging directory '%s': %s",
                    stage_dir, strerror(saved_errno));
-        pm_rm_rf_path(stage_dir);
+        facet_rm_rf_path(stage_dir);
         free(stage_dir);
         free(parent);
         free(out_copy);
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     stage->stage_dir = stage_dir;
@@ -1332,22 +1332,22 @@ pm_status_t pm_fs_stage_begin(const char *out_dir,
     stage->active = true;
 
     /* Pre-create all discovered directories so workers have zero mkdir races. */
-    pm_stage_dir_mode_t *deferred = NULL;
+    facet_stage_dir_mode_t *deferred = NULL;
     for (size_t i = 0; i < tree->dir_count; i++) {
-        const pm_dir_entry_t *d = &tree->dirs[i];
+        const facet_dir_entry_t *d = &tree->dirs[i];
         int parent_fd = -1;
         const char *base = NULL;
         bool close_parent = false;
 
-        st = pm_fs_open_parent_at(stage->stage_root_fd,
+        st = facet_fs_open_parent_at(stage->stage_root_fd,
                                   (const char *)d->rel_path.ptr,
                                   &parent_fd, &base, &close_parent, err);
-        if (st != PM_OK) {
+        if (st != FACET_OK) {
             for (size_t k = 0; k < arrlenu(deferred); k++) {
                 free(deferred[k].rel_path);
             }
             arrfree(deferred);
-            pm_fs_stage_abort(stage);
+            facet_fs_stage_abort(stage);
             return st;
         }
 
@@ -1365,24 +1365,24 @@ pm_status_t pm_fs_stage_begin(const char *out_dir,
                 free(deferred[k].rel_path);
             }
             arrfree(deferred);
-            pm_err_set(err, PM_ERR_IO, "mkdirat('%s') in staging failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "mkdirat('%s') in staging failed: %s",
                        (const char *)d->rel_path.ptr, strerror(saved_errno));
-            pm_fs_stage_abort(stage);
-            return PM_ERR_IO;
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_IO;
         }
 
         if (work_mode != d->mode) {
-            char *rel_dup = pm_strdup_heap((const char *)d->rel_path.ptr);
+            char *rel_dup = facet_strdup_heap((const char *)d->rel_path.ptr);
             if (rel_dup == NULL) {
                 for (size_t k = 0; k < arrlenu(deferred); k++) {
                     free(deferred[k].rel_path);
                 }
                 arrfree(deferred);
-                pm_err_set(err, PM_ERR_NOMEM, "out of memory recording deferred dir mode");
-                pm_fs_stage_abort(stage);
-                return PM_ERR_NOMEM;
+                facet_err_set(err, FACET_ERR_NOMEM, "out of memory recording deferred dir mode");
+                facet_fs_stage_abort(stage);
+                return FACET_ERR_NOMEM;
             }
-            pm_stage_dir_mode_t dm = {rel_dup, d->mode};
+            facet_stage_dir_mode_t dm = {rel_dup, d->mode};
             arrput(deferred, dm);
         }
     }
@@ -1390,14 +1390,14 @@ pm_status_t pm_fs_stage_begin(const char *out_dir,
     size_t def_count = arrlenu(deferred);
     if (def_count > 0) {
         size_t bytes = 0;
-        if (!pm_mul_size(def_count, sizeof(pm_stage_dir_mode_t), &bytes)) {
+        if (!facet_mul_size(def_count, sizeof(facet_stage_dir_mode_t), &bytes)) {
             for (size_t k = 0; k < def_count; k++) {
                 free(deferred[k].rel_path);
             }
             arrfree(deferred);
-            pm_err_set(err, PM_ERR_OVERFLOW, "deferred dir mode overflow");
-            pm_fs_stage_abort(stage);
-            return PM_ERR_OVERFLOW;
+            facet_err_set(err, FACET_ERR_OVERFLOW, "deferred dir mode overflow");
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_OVERFLOW;
         }
         stage->deferred_dir_modes = malloc(bytes);
         if (stage->deferred_dir_modes == NULL) {
@@ -1405,34 +1405,34 @@ pm_status_t pm_fs_stage_begin(const char *out_dir,
                 free(deferred[k].rel_path);
             }
             arrfree(deferred);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory storing deferred dir modes");
-            pm_fs_stage_abort(stage);
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory storing deferred dir modes");
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_NOMEM;
         }
         memcpy(stage->deferred_dir_modes, deferred, bytes);
         stage->deferred_dir_mode_count = def_count;
     }
     arrfree(deferred);
 
-    return PM_OK;
+    return FACET_OK;
 }
 
-pm_status_t pm_fs_stage_commit(pm_stage_t *stage, pm_err_t *err) {
+facet_status_t facet_fs_stage_commit(facet_stage_t *stage, facet_err_t *err) {
     if (stage == NULL || !stage->active || stage->stage_dir == NULL || stage->out_dir == NULL) {
-        pm_err_set(err, PM_ERR_INTERNAL, "pm_fs_stage_commit called on inactive stage");
-        return PM_ERR_INTERNAL;
+        facet_err_set(err, FACET_ERR_INTERNAL, "facet_fs_stage_commit called on inactive stage");
+        return FACET_ERR_INTERNAL;
     }
 
     /* Apply any restrictive directory permissions bottom-up before rename. */
     for (size_t i = stage->deferred_dir_mode_count; i > 0; i--) {
-        const pm_stage_dir_mode_t *dm = &stage->deferred_dir_modes[i - 1];
+        const facet_stage_dir_mode_t *dm = &stage->deferred_dir_modes[i - 1];
         int parent_fd = -1;
         const char *base = NULL;
         bool close_parent = false;
-        pm_status_t st = pm_fs_open_parent_at(stage->stage_root_fd, dm->rel_path,
+        facet_status_t st = facet_fs_open_parent_at(stage->stage_root_fd, dm->rel_path,
                                               &parent_fd, &base, &close_parent, err);
-        if (st != PM_OK) {
-            pm_fs_stage_abort(stage);
+        if (st != FACET_OK) {
+            facet_fs_stage_abort(stage);
             return st;
         }
         int rc = fchmodat(parent_fd, base, dm->mode, 0);
@@ -1441,10 +1441,10 @@ pm_status_t pm_fs_stage_commit(pm_stage_t *stage, pm_err_t *err) {
             close(parent_fd);
         }
         if (rc != 0) {
-            pm_err_set(err, PM_ERR_IO, "fchmodat('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "fchmodat('%s') failed: %s",
                        dm->rel_path, strerror(saved_errno));
-            pm_fs_stage_abort(stage);
-            return PM_ERR_IO;
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_IO;
         }
     }
 
@@ -1458,95 +1458,95 @@ pm_status_t pm_fs_stage_commit(pm_stage_t *stage, pm_err_t *err) {
     bool out_exists = false;
     if (lstat(stage->out_dir, &out_lst) == 0) {
         if (S_ISLNK(out_lst.st_mode)) {
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' must not be a symlink",
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' must not be a symlink",
                        stage->out_dir);
-            pm_fs_stage_abort(stage);
-            return PM_ERR_SAFETY;
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_SAFETY;
         }
         if (!S_ISDIR(out_lst.st_mode)) {
-            pm_err_set(err, PM_ERR_SAFETY, "--out path '%s' exists and is not a directory",
+            facet_err_set(err, FACET_ERR_SAFETY, "--out path '%s' exists and is not a directory",
                        stage->out_dir);
-            pm_fs_stage_abort(stage);
-            return PM_ERR_SAFETY;
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_SAFETY;
         }
         out_exists = true;
     } else if (errno != ENOENT) {
-        pm_err_set(err, PM_ERR_IO, "cannot inspect --out path '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot inspect --out path '%s': %s",
                    stage->out_dir, strerror(errno));
-        pm_fs_stage_abort(stage);
-        return PM_ERR_IO;
+        facet_fs_stage_abort(stage);
+        return FACET_ERR_IO;
     }
 
     if (!out_exists) {
         if (rename(stage->stage_dir, stage->out_dir) == 0) {
-            pm_stage_free_fields(stage);
-            return PM_OK;
+            facet_stage_free_fields(stage);
+            return FACET_OK;
         }
         if (errno != EEXIST && errno != ENOTEMPTY) {
-            pm_err_set(err, PM_ERR_IO, "cannot promote staging directory to '%s': %s",
+            facet_err_set(err, FACET_ERR_IO, "cannot promote staging directory to '%s': %s",
                        stage->out_dir, strerror(errno));
-            pm_fs_stage_abort(stage);
-            return PM_ERR_IO;
+            facet_fs_stage_abort(stage);
+            return FACET_ERR_IO;
         }
     }
 
     /* Existing --out directory: swap via sibling backup directory. */
-    pm_buf_t backup_tmpl;
-    pm_buf_init(&backup_tmpl);
-    bool ok = pm_buf_append_cstr(&backup_tmpl, stage->parent_dir);
+    facet_buf_t backup_tmpl;
+    facet_buf_init(&backup_tmpl);
+    bool ok = facet_buf_append_cstr(&backup_tmpl, stage->parent_dir);
     if (ok && (backup_tmpl.len == 0 || backup_tmpl.data[backup_tmpl.len - 1] != (uint8_t)'/')) {
-        ok = pm_buf_append_byte(&backup_tmpl, (uint8_t)'/');
+        ok = facet_buf_append_byte(&backup_tmpl, (uint8_t)'/');
     }
     if (ok) {
-        ok = pm_buf_append_cstr(&backup_tmpl, ".premap-old-XXXXXX") &&
-             pm_buf_append_nul(&backup_tmpl);
+        ok = facet_buf_append_cstr(&backup_tmpl, ".facet-old-XXXXXX") &&
+             facet_buf_append_nul(&backup_tmpl);
     }
     if (!ok) {
-        pm_buf_free(&backup_tmpl);
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory creating backup directory path");
-        pm_fs_stage_abort(stage);
-        return PM_ERR_NOMEM;
+        facet_buf_free(&backup_tmpl);
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory creating backup directory path");
+        facet_fs_stage_abort(stage);
+        return FACET_ERR_NOMEM;
     }
 
     char *backup_dir = mkdtemp((char *)backup_tmpl.data);
     if (backup_dir == NULL) {
         int saved_errno = errno;
-        pm_buf_free(&backup_tmpl);
-        pm_err_set(err, PM_ERR_IO, "mkdtemp for backup swap failed: %s",
+        facet_buf_free(&backup_tmpl);
+        facet_err_set(err, FACET_ERR_IO, "mkdtemp for backup swap failed: %s",
                    strerror(saved_errno));
-        pm_fs_stage_abort(stage);
-        return PM_ERR_IO;
+        facet_fs_stage_abort(stage);
+        return FACET_ERR_IO;
     }
 
     /* Replace empty backup_dir with existing out_dir. */
     if (rename(stage->out_dir, backup_dir) != 0) {
         int saved_errno = errno;
         (void)rmdir(backup_dir);
-        pm_buf_free(&backup_tmpl);
-        pm_err_set(err, PM_ERR_IO, "cannot move existing --out '%s' aside: %s",
+        facet_buf_free(&backup_tmpl);
+        facet_err_set(err, FACET_ERR_IO, "cannot move existing --out '%s' aside: %s",
                    stage->out_dir, strerror(saved_errno));
-        pm_fs_stage_abort(stage);
-        return PM_ERR_IO;
+        facet_fs_stage_abort(stage);
+        return FACET_ERR_IO;
     }
 
     if (rename(stage->stage_dir, stage->out_dir) != 0) {
         int saved_errno = errno;
         /* Restore previous out_dir best-effort. */
         (void)rename(backup_dir, stage->out_dir);
-        pm_buf_free(&backup_tmpl);
-        pm_err_set(err, PM_ERR_IO, "cannot promote staging directory to '%s': %s",
+        facet_buf_free(&backup_tmpl);
+        facet_err_set(err, FACET_ERR_IO, "cannot promote staging directory to '%s': %s",
                    stage->out_dir, strerror(saved_errno));
-        pm_fs_stage_abort(stage);
-        return PM_ERR_IO;
+        facet_fs_stage_abort(stage);
+        return FACET_ERR_IO;
     }
 
-    pm_rm_rf_path(backup_dir);
-    pm_buf_free(&backup_tmpl);
-    pm_stage_free_fields(stage);
-    return PM_OK;
+    facet_rm_rf_path(backup_dir);
+    facet_buf_free(&backup_tmpl);
+    facet_stage_free_fields(stage);
+    return FACET_OK;
 }
 
-void pm_fs_stage_abort(pm_stage_t *stage) {
+void facet_fs_stage_abort(facet_stage_t *stage) {
     if (stage == NULL) {
         return;
     }
@@ -1555,20 +1555,20 @@ void pm_fs_stage_abort(pm_stage_t *stage) {
         stage->stage_root_fd = -1;
     }
     if (stage->active && stage->stage_dir != NULL) {
-        pm_rm_rf_path(stage->stage_dir);
+        facet_rm_rf_path(stage->stage_dir);
     }
-    pm_stage_free_fields(stage);
+    facet_stage_free_fields(stage);
 }
 
 /* -------------------------------------------------------------------------
  * Low-level I/O helpers
  * ------------------------------------------------------------------------- */
 
-static pm_status_t pm_write_all_fd(int fd,
+static facet_status_t facet_write_all_fd(int fd,
                                    const uint8_t *data,
                                    size_t len,
                                    const char *label,
-                                   pm_err_t *err) {
+                                   facet_err_t *err) {
     size_t off = 0;
     while (off < len) {
         ssize_t n = write(fd, data + off, len - off);
@@ -1576,27 +1576,27 @@ static pm_status_t pm_write_all_fd(int fd,
             if (errno == EINTR) {
                 continue;
             }
-            pm_err_set(err, PM_ERR_IO, "write('%s') failed: %s", label, strerror(errno));
-            return PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "write('%s') failed: %s", label, strerror(errno));
+            return FACET_ERR_IO;
         }
         if (n == 0) {
-            pm_err_set(err, PM_ERR_IO, "write('%s') returned 0 bytes", label);
-            return PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "write('%s') returned 0 bytes", label);
+            return FACET_ERR_IO;
         }
         off += (size_t)n;
     }
-    return PM_OK;
+    return FACET_OK;
 }
 
-static pm_status_t pm_copy_fd_contents(int src_fd,
+static facet_status_t facet_copy_fd_contents(int src_fd,
                                        int dst_fd,
                                        const char *label,
-                                       pm_err_t *err) {
+                                       facet_err_t *err) {
 #if defined(__linux__)
     for (;;) {
         ssize_t n = copy_file_range(src_fd, NULL, dst_fd, NULL, (size_t)(64 * 1024 * 1024), 0);
         if (n == 0) {
-            return PM_OK;
+            return FACET_OK;
         }
         if (n > 0) {
             continue;
@@ -1607,43 +1607,43 @@ static pm_status_t pm_copy_fd_contents(int src_fd,
         if (errno == ENOSYS || errno == EXDEV || errno == EINVAL || errno == EOPNOTSUPP) {
             break; /* Portable read/write fallback below */
         }
-        pm_err_set(err, PM_ERR_IO, "copy_file_range('%s') failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "copy_file_range('%s') failed: %s",
                    label, strerror(errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 #endif
 
-    uint8_t buf[PM_COPY_BUF_SIZE];
+    uint8_t buf[FACET_COPY_BUF_SIZE];
     for (;;) {
         ssize_t n = read(src_fd, buf, sizeof(buf));
         if (n < 0) {
             if (errno == EINTR) {
                 continue;
             }
-            pm_err_set(err, PM_ERR_IO, "read('%s') failed: %s", label, strerror(errno));
-            return PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "read('%s') failed: %s", label, strerror(errno));
+            return FACET_ERR_IO;
         }
         if (n == 0) {
-            return PM_OK;
+            return FACET_OK;
         }
-        pm_status_t st = pm_write_all_fd(dst_fd, buf, (size_t)n, label, err);
-        if (st != PM_OK) {
+        facet_status_t st = facet_write_all_fd(dst_fd, buf, (size_t)n, label, err);
+        if (st != FACET_OK) {
             return st;
         }
     }
 }
 
-static int pm_open_unique_tmp_at(int dirfd,
+static int facet_open_unique_tmp_at(int dirfd,
                                  char *name_buf,
                                  size_t name_cap,
-                                 pm_err_t *err) {
+                                 facet_err_t *err) {
     unsigned long pid = (unsigned long)getpid();
     for (int attempt = 0; attempt < 256; attempt++) {
         uint64_t seq = atomic_fetch_add_explicit(&g_tmp_seq, 1, memory_order_relaxed);
-        int n = snprintf(name_buf, name_cap, ".premap-tmp-%lu-%llu",
+        int n = snprintf(name_buf, name_cap, ".facet-tmp-%lu-%llu",
                          pid, (unsigned long long)seq);
         if (n < 0 || (size_t)n >= name_cap) {
-            pm_err_set(err, PM_ERR_INTERNAL, "temp filename buffer overflow");
+            facet_err_set(err, FACET_ERR_INTERNAL, "temp filename buffer overflow");
             return -1;
         }
         int fd = openat(dirfd, name_buf,
@@ -1653,12 +1653,12 @@ static int pm_open_unique_tmp_at(int dirfd,
             return fd;
         }
         if (errno != EEXIST) {
-            pm_err_set(err, PM_ERR_IO, "cannot create temp file '%s': %s",
+            facet_err_set(err, FACET_ERR_IO, "cannot create temp file '%s': %s",
                        name_buf, strerror(errno));
             return -1;
         }
     }
-    pm_err_set(err, PM_ERR_IO, "exhausted temp filename attempts");
+    facet_err_set(err, FACET_ERR_IO, "exhausted temp filename attempts");
     return -1;
 }
 
@@ -1666,21 +1666,21 @@ static int pm_open_unique_tmp_at(int dirfd,
  * Per-file fd-relative operations
  * ------------------------------------------------------------------------- */
 
-pm_status_t pm_fs_read_file_at(int root_fd,
+facet_status_t facet_fs_read_file_at(int root_fd,
                                const char *rel_path,
-                               pm_buf_t *out,
-                               pm_err_t *err) {
+                               facet_buf_t *out,
+                               facet_err_t *err) {
     if (out == NULL) {
-        pm_err_set(err, PM_ERR_USAGE, "output buffer is NULL");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "output buffer is NULL");
+        return FACET_ERR_USAGE;
     }
 
     int parent_fd = -1;
     const char *base = NULL;
     bool close_parent = false;
-    pm_status_t st = pm_fs_open_parent_at(root_fd, rel_path,
+    facet_status_t st = facet_fs_open_parent_at(root_fd, rel_path,
                                           &parent_fd, &base, &close_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         return st;
     }
 
@@ -1690,46 +1690,46 @@ pm_status_t pm_fs_read_file_at(int root_fd,
         close(parent_fd);
     }
     if (fd < 0) {
-        int code = (saved_errno == ELOOP) ? PM_ERR_SAFETY : PM_ERR_IO;
-        pm_err_set(err, code, "openat('%s') failed: %s",
+        int code = (saved_errno == ELOOP) ? FACET_ERR_SAFETY : FACET_ERR_IO;
+        facet_err_set(err, code, "openat('%s') failed: %s",
                    rel_path, strerror(saved_errno));
-        return (pm_status_t)code;
+        return (facet_status_t)code;
     }
 
     struct stat f_st;
     if (fstat(fd, &f_st) != 0) {
         saved_errno = errno;
         close(fd);
-        pm_err_set(err, PM_ERR_IO, "fstat('%s') failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "fstat('%s') failed: %s",
                    rel_path, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
     if (!S_ISREG(f_st.st_mode)) {
         close(fd);
-        pm_err_set(err, PM_ERR_SAFETY, "'%s' is not a regular file", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "'%s' is not a regular file", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
-    pm_buf_reset(out);
+    facet_buf_reset(out);
     if (f_st.st_size > 0) {
-        if ((uintmax_t)f_st.st_size > (uintmax_t)PM_MAX_FILE_BYTES) {
+        if ((uintmax_t)f_st.st_size > (uintmax_t)FACET_MAX_FILE_BYTES) {
             close(fd);
-            pm_err_set(err, PM_ERR_OVERFLOW, "file '%s' exceeds maximum size", rel_path);
-            return PM_ERR_OVERFLOW;
+            facet_err_set(err, FACET_ERR_OVERFLOW, "file '%s' exceeds maximum size", rel_path);
+            return FACET_ERR_OVERFLOW;
         }
-        if (!pm_buf_reserve(out, (size_t)f_st.st_size)) {
+        if (!facet_buf_reserve(out, (size_t)f_st.st_size)) {
             close(fd);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory reading '%s'", rel_path);
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory reading '%s'", rel_path);
+            return FACET_ERR_NOMEM;
         }
     }
 
     for (;;) {
-        size_t chunk = PM_COPY_BUF_SIZE;
-        if (!pm_buf_reserve(out, chunk)) {
+        size_t chunk = FACET_COPY_BUF_SIZE;
+        if (!facet_buf_reserve(out, chunk)) {
             close(fd);
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory growing buffer for '%s'", rel_path);
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory growing buffer for '%s'", rel_path);
+            return FACET_ERR_NOMEM;
         }
         ssize_t n = read(fd, out->data + out->len, chunk);
         if (n < 0) {
@@ -1738,9 +1738,9 @@ pm_status_t pm_fs_read_file_at(int root_fd,
             }
             saved_errno = errno;
             close(fd);
-            pm_err_set(err, PM_ERR_IO, "read('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "read('%s') failed: %s",
                        rel_path, strerror(saved_errno));
-            return PM_ERR_IO;
+            return FACET_ERR_IO;
         }
         if (n == 0) {
             break;
@@ -1749,20 +1749,20 @@ pm_status_t pm_fs_read_file_at(int root_fd,
     }
 
     close(fd);
-    return PM_OK;
+    return FACET_OK;
 }
 
-pm_status_t pm_fs_write_file_at(int root_fd,
+facet_status_t facet_fs_write_file_at(int root_fd,
                                 const char *rel_path,
-                                pm_slice_t data,
+                                facet_slice_t data,
                                 mode_t mode,
-                                pm_err_t *err) {
+                                facet_err_t *err) {
     int parent_fd = -1;
     const char *base = NULL;
     bool close_parent = false;
-    pm_status_t st = pm_fs_open_parent_at(root_fd, rel_path,
+    facet_status_t st = facet_fs_open_parent_at(root_fd, rel_path,
                                           &parent_fd, &base, &close_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         return st;
     }
 
@@ -1774,26 +1774,26 @@ pm_status_t pm_fs_write_file_at(int root_fd,
         if (close_parent) {
             close(parent_fd);
         }
-        int code = (saved_errno == ELOOP) ? PM_ERR_SAFETY : PM_ERR_IO;
-        pm_err_set(err, code, "cannot create '%s': %s", rel_path, strerror(saved_errno));
-        return (pm_status_t)code;
+        int code = (saved_errno == ELOOP) ? FACET_ERR_SAFETY : FACET_ERR_IO;
+        facet_err_set(err, code, "cannot create '%s': %s", rel_path, strerror(saved_errno));
+        return (facet_status_t)code;
     }
 
-    st = pm_write_all_fd(fd, data.ptr, data.len, rel_path, err);
-    if (st == PM_OK) {
+    st = facet_write_all_fd(fd, data.ptr, data.len, rel_path, err);
+    if (st == FACET_OK) {
         if (fchmod(fd, (mode_t)(mode & 07777u)) != 0) {
-            pm_err_set(err, PM_ERR_IO, "fchmod('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "fchmod('%s') failed: %s",
                        rel_path, strerror(errno));
-            st = PM_ERR_IO;
+            st = FACET_ERR_IO;
         }
     }
 
-    if (close(fd) != 0 && st == PM_OK) {
-        pm_err_set(err, PM_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
-        st = PM_ERR_IO;
+    if (close(fd) != 0 && st == FACET_OK) {
+        facet_err_set(err, FACET_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
+        st = FACET_ERR_IO;
     }
 
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         (void)unlinkat(parent_fd, base, 0);
     }
     if (close_parent) {
@@ -1802,74 +1802,74 @@ pm_status_t pm_fs_write_file_at(int root_fd,
     return st;
 }
 
-pm_status_t pm_fs_mirror_file(int src_root_fd,
+facet_status_t facet_fs_mirror_file(int src_root_fd,
                               const char *src_real_root,
                               int dst_root_fd,
                               const char *rel_path,
                               mode_t mode,
-                              pm_link_mode_t link_mode,
-                              pm_err_t *err) {
+                              facet_link_mode_t link_mode,
+                              facet_err_t *err) {
     int dst_parent_fd = -1;
     const char *dst_base = NULL;
     bool close_dst_parent = false;
-    pm_status_t st = pm_fs_open_parent_at(dst_root_fd, rel_path,
+    facet_status_t st = facet_fs_open_parent_at(dst_root_fd, rel_path,
                                           &dst_parent_fd, &dst_base, &close_dst_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         return st;
     }
 
-    if (link_mode == PM_LINK_SYMLINK) {
+    if (link_mode == FACET_LINK_SYMLINK) {
         if (src_real_root == NULL || src_real_root[0] == '\0') {
             if (close_dst_parent) {
                 close(dst_parent_fd);
             }
-            pm_err_set(err, PM_ERR_USAGE, "src_real_root required for symlink mode");
-            return PM_ERR_USAGE;
+            facet_err_set(err, FACET_ERR_USAGE, "src_real_root required for symlink mode");
+            return FACET_ERR_USAGE;
         }
-        pm_buf_t target;
-        pm_buf_init(&target);
-        bool ok = pm_buf_append_cstr(&target, src_real_root);
+        facet_buf_t target;
+        facet_buf_init(&target);
+        bool ok = facet_buf_append_cstr(&target, src_real_root);
         if (ok && (target.len == 0 || target.data[target.len - 1] != (uint8_t)'/')) {
-            ok = pm_buf_append_byte(&target, (uint8_t)'/');
+            ok = facet_buf_append_byte(&target, (uint8_t)'/');
         }
         if (ok) {
-            ok = pm_buf_append_cstr(&target, rel_path) && pm_buf_append_nul(&target);
+            ok = facet_buf_append_cstr(&target, rel_path) && facet_buf_append_nul(&target);
         }
         if (!ok) {
-            pm_buf_free(&target);
+            facet_buf_free(&target);
             if (close_dst_parent) {
                 close(dst_parent_fd);
             }
-            pm_err_set(err, PM_ERR_NOMEM, "out of memory building symlink target");
-            return PM_ERR_NOMEM;
+            facet_err_set(err, FACET_ERR_NOMEM, "out of memory building symlink target");
+            return FACET_ERR_NOMEM;
         }
         int rc = symlinkat((const char *)target.data, dst_parent_fd, dst_base);
         int saved_errno = errno;
-        pm_buf_free(&target);
+        facet_buf_free(&target);
         if (close_dst_parent) {
             close(dst_parent_fd);
         }
         if (rc != 0) {
-            pm_err_set(err, PM_ERR_IO, "symlinkat('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "symlinkat('%s') failed: %s",
                        rel_path, strerror(saved_errno));
-            return PM_ERR_IO;
+            return FACET_ERR_IO;
         }
-        return PM_OK;
+        return FACET_OK;
     }
 
     int src_parent_fd = -1;
     const char *src_base = NULL;
     bool close_src_parent = false;
-    st = pm_fs_open_parent_at(src_root_fd, rel_path,
+    st = facet_fs_open_parent_at(src_root_fd, rel_path,
                               &src_parent_fd, &src_base, &close_src_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         if (close_dst_parent) {
             close(dst_parent_fd);
         }
         return st;
     }
 
-    if (link_mode == PM_LINK_HARDLINK) {
+    if (link_mode == FACET_LINK_HARDLINK) {
         int rc = linkat(src_parent_fd, src_base, dst_parent_fd, dst_base, 0);
         int saved_errno = errno;
         if (close_src_parent) {
@@ -1879,14 +1879,14 @@ pm_status_t pm_fs_mirror_file(int src_root_fd,
             close(dst_parent_fd);
         }
         if (rc != 0) {
-            pm_err_set(err, PM_ERR_IO, "linkat('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "linkat('%s') failed: %s",
                        rel_path, strerror(saved_errno));
-            return PM_ERR_IO;
+            return FACET_ERR_IO;
         }
-        return PM_OK;
+        return FACET_OK;
     }
 
-    /* PM_LINK_COPY */
+    /* FACET_LINK_COPY */
     int src_fd = openat(src_parent_fd, src_base, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     int saved_errno = errno;
     if (close_src_parent) {
@@ -1896,10 +1896,10 @@ pm_status_t pm_fs_mirror_file(int src_root_fd,
         if (close_dst_parent) {
             close(dst_parent_fd);
         }
-        int code = (saved_errno == ELOOP) ? PM_ERR_SAFETY : PM_ERR_IO;
-        pm_err_set(err, code, "openat('%s') failed: %s",
+        int code = (saved_errno == ELOOP) ? FACET_ERR_SAFETY : FACET_ERR_IO;
+        facet_err_set(err, code, "openat('%s') failed: %s",
                    rel_path, strerror(saved_errno));
-        return (pm_status_t)code;
+        return (facet_status_t)code;
     }
 
     struct stat src_st;
@@ -1908,8 +1908,8 @@ pm_status_t pm_fs_mirror_file(int src_root_fd,
         if (close_dst_parent) {
             close(dst_parent_fd);
         }
-        pm_err_set(err, PM_ERR_SAFETY, "source '%s' is not a regular file", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "source '%s' is not a regular file", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
     int dst_fd = openat(dst_parent_fd, dst_base,
@@ -1921,27 +1921,27 @@ pm_status_t pm_fs_mirror_file(int src_root_fd,
         if (close_dst_parent) {
             close(dst_parent_fd);
         }
-        int code = (saved_errno == ELOOP) ? PM_ERR_SAFETY : PM_ERR_IO;
-        pm_err_set(err, code, "cannot create '%s': %s", rel_path, strerror(saved_errno));
-        return (pm_status_t)code;
+        int code = (saved_errno == ELOOP) ? FACET_ERR_SAFETY : FACET_ERR_IO;
+        facet_err_set(err, code, "cannot create '%s': %s", rel_path, strerror(saved_errno));
+        return (facet_status_t)code;
     }
 
-    st = pm_copy_fd_contents(src_fd, dst_fd, rel_path, err);
-    if (st == PM_OK) {
+    st = facet_copy_fd_contents(src_fd, dst_fd, rel_path, err);
+    if (st == FACET_OK) {
         if (fchmod(dst_fd, (mode_t)(mode & 07777u)) != 0) {
-            pm_err_set(err, PM_ERR_IO, "fchmod('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "fchmod('%s') failed: %s",
                        rel_path, strerror(errno));
-            st = PM_ERR_IO;
+            st = FACET_ERR_IO;
         }
     }
 
     close(src_fd);
-    if (close(dst_fd) != 0 && st == PM_OK) {
-        pm_err_set(err, PM_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
-        st = PM_ERR_IO;
+    if (close(dst_fd) != 0 && st == FACET_OK) {
+        facet_err_set(err, FACET_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
+        st = FACET_ERR_IO;
     }
 
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         (void)unlinkat(dst_parent_fd, dst_base, 0);
     }
     if (close_dst_parent) {
@@ -1950,22 +1950,22 @@ pm_status_t pm_fs_mirror_file(int src_root_fd,
     return st;
 }
 
-pm_status_t pm_fs_mirror_symlink(int dst_root_fd,
+facet_status_t facet_fs_mirror_symlink(int dst_root_fd,
                                  const char *rel_path,
                                  const char *target,
-                                 pm_err_t *err) {
+                                 facet_err_t *err) {
     if (target == NULL || target[0] == '\0') {
-        pm_err_set(err, PM_ERR_SAFETY, "empty symlink target for '%s'",
+        facet_err_set(err, FACET_ERR_SAFETY, "empty symlink target for '%s'",
                    rel_path != NULL ? rel_path : "");
-        return PM_ERR_SAFETY;
+        return FACET_ERR_SAFETY;
     }
 
     int dst_parent_fd = -1;
     const char *dst_base = NULL;
     bool close_dst_parent = false;
-    pm_status_t st = pm_fs_open_parent_at(dst_root_fd, rel_path,
+    facet_status_t st = facet_fs_open_parent_at(dst_root_fd, rel_path,
                                           &dst_parent_fd, &dst_base, &close_dst_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         return st;
     }
 
@@ -1975,24 +1975,24 @@ pm_status_t pm_fs_mirror_symlink(int dst_root_fd,
         close(dst_parent_fd);
     }
     if (rc != 0) {
-        pm_err_set(err, PM_ERR_IO, "symlinkat('%s') failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "symlinkat('%s') failed: %s",
                    rel_path, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
-    return PM_OK;
+    return FACET_OK;
 }
 
-pm_status_t pm_fs_rewrite_in_place(int root_fd,
+facet_status_t facet_fs_rewrite_in_place(int root_fd,
                                    const char *rel_path,
-                                   pm_slice_t data,
+                                   facet_slice_t data,
                                    mode_t mode,
-                                   pm_err_t *err) {
+                                   facet_err_t *err) {
     int parent_fd = -1;
     const char *base = NULL;
     bool close_parent = false;
-    pm_status_t st = pm_fs_open_parent_at(root_fd, rel_path,
+    facet_status_t st = facet_fs_open_parent_at(root_fd, rel_path,
                                           &parent_fd, &base, &close_parent, err);
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         return st;
     }
 
@@ -2003,50 +2003,50 @@ pm_status_t pm_fs_rewrite_in_place(int root_fd,
         if (close_parent) {
             close(parent_fd);
         }
-        pm_err_set(err, PM_ERR_IO, "fstatat('%s') failed: %s",
+        facet_err_set(err, FACET_ERR_IO, "fstatat('%s') failed: %s",
                    rel_path, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
     if (!S_ISREG(cur_st.st_mode)) {
         if (close_parent) {
             close(parent_fd);
         }
-        pm_err_set(err, PM_ERR_SAFETY, "refusing to overwrite non-regular file '%s'", rel_path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "refusing to overwrite non-regular file '%s'", rel_path);
+        return FACET_ERR_SAFETY;
     }
 
     char tmp_name[128];
-    int tmp_fd = pm_open_unique_tmp_at(parent_fd, tmp_name, sizeof(tmp_name), err);
+    int tmp_fd = facet_open_unique_tmp_at(parent_fd, tmp_name, sizeof(tmp_name), err);
     if (tmp_fd < 0) {
         if (close_parent) {
             close(parent_fd);
         }
-        return (err != NULL && err->code != PM_OK) ? (pm_status_t)err->code : PM_ERR_IO;
+        return (err != NULL && err->code != FACET_OK) ? (facet_status_t)err->code : FACET_ERR_IO;
     }
 
-    st = pm_write_all_fd(tmp_fd, data.ptr, data.len, rel_path, err);
-    if (st == PM_OK) {
+    st = facet_write_all_fd(tmp_fd, data.ptr, data.len, rel_path, err);
+    if (st == FACET_OK) {
         if (fchmod(tmp_fd, (mode_t)(mode & 07777u)) != 0) {
-            pm_err_set(err, PM_ERR_IO, "fchmod('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "fchmod('%s') failed: %s",
                        rel_path, strerror(errno));
-            st = PM_ERR_IO;
+            st = FACET_ERR_IO;
         }
     }
 
-    if (close(tmp_fd) != 0 && st == PM_OK) {
-        pm_err_set(err, PM_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
-        st = PM_ERR_IO;
+    if (close(tmp_fd) != 0 && st == FACET_OK) {
+        facet_err_set(err, FACET_ERR_IO, "close('%s') failed: %s", rel_path, strerror(errno));
+        st = FACET_ERR_IO;
     }
 
-    if (st == PM_OK) {
+    if (st == FACET_OK) {
         if (renameat(parent_fd, tmp_name, parent_fd, base) != 0) {
-            pm_err_set(err, PM_ERR_IO, "renameat('%s') failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "renameat('%s') failed: %s",
                        rel_path, strerror(errno));
-            st = PM_ERR_IO;
+            st = FACET_ERR_IO;
         }
     }
 
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         (void)unlinkat(parent_fd, tmp_name, 0);
     }
     if (close_parent) {
@@ -2059,93 +2059,93 @@ pm_status_t pm_fs_rewrite_in_place(int root_fd,
  * Atomic single-file writer (e.g. --manifest-out)
  * ------------------------------------------------------------------------- */
 
-pm_status_t pm_fs_write_atomic_file(const char *path,
-                                    pm_slice_t data,
+facet_status_t facet_fs_write_atomic_file(const char *path,
+                                    facet_slice_t data,
                                     mode_t mode,
-                                    pm_err_t *err) {
+                                    facet_err_t *err) {
     if (path == NULL || path[0] == '\0') {
-        pm_err_set(err, PM_ERR_USAGE, "output file path must not be empty");
-        return PM_ERR_USAGE;
+        facet_err_set(err, FACET_ERR_USAGE, "output file path must not be empty");
+        return FACET_ERR_USAGE;
     }
     size_t plen = strlen(path);
     if (path[plen - 1] == '/') {
-        pm_err_set(err, PM_ERR_SAFETY, "output file path '%s' must not be a directory", path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "output file path '%s' must not be a directory", path);
+        return FACET_ERR_SAFETY;
     }
 
     struct stat lst;
     if (lstat(path, &lst) == 0) {
         if (S_ISLNK(lst.st_mode)) {
-            pm_err_set(err, PM_ERR_SAFETY, "output file path '%s' must not be a symlink", path);
-            return PM_ERR_SAFETY;
+            facet_err_set(err, FACET_ERR_SAFETY, "output file path '%s' must not be a symlink", path);
+            return FACET_ERR_SAFETY;
         }
         if (S_ISDIR(lst.st_mode)) {
-            pm_err_set(err, PM_ERR_SAFETY, "output file path '%s' is a directory", path);
-            return PM_ERR_SAFETY;
+            facet_err_set(err, FACET_ERR_SAFETY, "output file path '%s' is a directory", path);
+            return FACET_ERR_SAFETY;
         }
     } else if (errno != ENOENT) {
-        pm_err_set(err, PM_ERR_IO, "cannot inspect output file '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot inspect output file '%s': %s",
                    path, strerror(errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     const char *last_slash = strrchr(path, '/');
     const char *base = (last_slash != NULL) ? (last_slash + 1) : path;
     if (base[0] == '\0' || strcmp(base, ".") == 0 || strcmp(base, "..") == 0) {
-        pm_err_set(err, PM_ERR_SAFETY, "invalid output filename '%s'", path);
-        return PM_ERR_SAFETY;
+        facet_err_set(err, FACET_ERR_SAFETY, "invalid output filename '%s'", path);
+        return FACET_ERR_SAFETY;
     }
 
     char *parent = NULL;
     if (last_slash == NULL) {
-        parent = pm_strdup_heap(".");
+        parent = facet_strdup_heap(".");
     } else if (last_slash == path) {
-        parent = pm_strdup_heap("/");
+        parent = facet_strdup_heap("/");
     } else {
-        parent = pm_strndup_heap(path, (size_t)(last_slash - path));
+        parent = facet_strndup_heap(path, (size_t)(last_slash - path));
     }
     if (parent == NULL) {
-        pm_err_set(err, PM_ERR_NOMEM, "out of memory resolving parent directory");
-        return PM_ERR_NOMEM;
+        facet_err_set(err, FACET_ERR_NOMEM, "out of memory resolving parent directory");
+        return FACET_ERR_NOMEM;
     }
 
     int dir_fd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     int saved_errno = errno;
     free(parent);
     if (dir_fd < 0) {
-        pm_err_set(err, PM_ERR_IO, "cannot open parent directory for '%s': %s",
+        facet_err_set(err, FACET_ERR_IO, "cannot open parent directory for '%s': %s",
                    path, strerror(saved_errno));
-        return PM_ERR_IO;
+        return FACET_ERR_IO;
     }
 
     char tmp_name[128];
-    int tmp_fd = pm_open_unique_tmp_at(dir_fd, tmp_name, sizeof(tmp_name), err);
+    int tmp_fd = facet_open_unique_tmp_at(dir_fd, tmp_name, sizeof(tmp_name), err);
     if (tmp_fd < 0) {
         close(dir_fd);
-        return (err != NULL && err->code != PM_OK) ? (pm_status_t)err->code : PM_ERR_IO;
+        return (err != NULL && err->code != FACET_OK) ? (facet_status_t)err->code : FACET_ERR_IO;
     }
 
-    pm_status_t st = pm_write_all_fd(tmp_fd, data.ptr, data.len, path, err);
-    if (st == PM_OK) {
+    facet_status_t st = facet_write_all_fd(tmp_fd, data.ptr, data.len, path, err);
+    if (st == FACET_OK) {
         if (fchmod(tmp_fd, (mode_t)(mode & 07777u)) != 0) {
-            pm_err_set(err, PM_ERR_IO, "fchmod('%s') failed: %s", path, strerror(errno));
-            st = PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "fchmod('%s') failed: %s", path, strerror(errno));
+            st = FACET_ERR_IO;
         }
     }
 
-    if (close(tmp_fd) != 0 && st == PM_OK) {
-        pm_err_set(err, PM_ERR_IO, "close('%s') failed: %s", path, strerror(errno));
-        st = PM_ERR_IO;
+    if (close(tmp_fd) != 0 && st == FACET_OK) {
+        facet_err_set(err, FACET_ERR_IO, "close('%s') failed: %s", path, strerror(errno));
+        st = FACET_ERR_IO;
     }
 
-    if (st == PM_OK) {
+    if (st == FACET_OK) {
         if (renameat(dir_fd, tmp_name, dir_fd, base) != 0) {
-            pm_err_set(err, PM_ERR_IO, "renameat('%s') failed: %s", path, strerror(errno));
-            st = PM_ERR_IO;
+            facet_err_set(err, FACET_ERR_IO, "renameat('%s') failed: %s", path, strerror(errno));
+            st = FACET_ERR_IO;
         }
     }
 
-    if (st != PM_OK) {
+    if (st != FACET_OK) {
         (void)unlinkat(dir_fd, tmp_name, 0);
     }
     close(dir_fd);

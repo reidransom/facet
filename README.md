@@ -1,0 +1,266 @@
+# facet
+
+`facet` is a fast, offline, zero-dependency C17 CLI tool for rewriting static site asset references to absolute CDN URLs using a revision manifest.
+
+It decouples URL rewriting from upstream asset revisioning (such as `cdnware`): upstream hashing runs once using canonical relative intra-asset references, and `facet` fans the resulting immutable site directory out to one or more environments or CDNs with absolute URLs while preserving identical revved filenames across every target.
+
+## Install
+
+### Prebuilt Binary (Linux amd64)
+
+Static `linux-amd64` release archives are published on [Forgejo Releases](https://src.r2ware.dev/reid/facet/releases):
+
+```bash
+VERSION=v0.1.0
+curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/facet-${VERSION}-linux-amd64.tar.gz"
+curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+tar -xzf "facet-${VERSION}-linux-amd64.tar.gz"
+install -m 0755 facet /usr/local/bin/facet
+```
+
+### Build from Source
+
+All third-party libraries are vendored under `third_party/`. You only need a C17 compiler (`clang` or `gcc`), GNU `make`, and POSIX `pthreads`.
+
+```bash
+git clone https://src.r2ware.dev/reid/facet.git
+cd facet
+make
+install -m 0755 facet /usr/local/bin/facet
+```
+
+To build with `gcc` instead of `clang`, or to produce a fully static `musl` binary (requires `musl-tools` / `musl-gcc`):
+
+```bash
+make CC=gcc
+# or
+make static
+```
+
+You can override the embedded `--version` string at build time with `make VERSION=0.1.0`.
+
+## Usage
+
+```text
+facet [OPTIONS] <INPUT_DIR>
+```
+
+You must supply `--manifest <PATH|->` and one output mode (`--out`, `--in-place`, or `--dry-run`). On success, `facet` prints a deterministic, UTF-8 byte-sorted output JSON manifest (`sourceKey -> targetAbsoluteURL`) to `stdout`.
+
+### Quick Start
+
+**Zero-config single CDN:**
+
+```bash
+facet --config - \
+  --cdn https://cdn.example.com/assets/ \
+  --manifest manifest.json \
+  --out _site-prod \
+  _site > manifest-prod.json
+```
+
+**Piping a manifest from `stdin` (e.g., from `cdnware`):**
+
+```bash
+cdnware --relative-assets --no-rewrite-site _site \
+  | facet --manifest - --target prod --out _site-prod _site > manifest-prod.json
+```
+
+**Multi-target fan-out from one build:**
+
+```bash
+facet --manifest manifest.json --target prod --link-mode hardlink --strict --out _site-prod _site > manifest-prod.json
+facet --manifest manifest.json --target dev --strict --out _site-dev _site > manifest-dev.json
+```
+
+### Input Manifest Format
+
+The input manifest is a flat JSON object mapping source keys (local root-relative `/...` paths or external `https://...` URLs) to canonical revved paths (root-relative or relative, no scheme/query/fragment or `..`):
+
+```json
+{
+  "/assets/css/app.css": "/assets-rev/app.1f81c53a.css",
+  "/assets/images/hero.webp": "/assets-rev/hero.e15d28a4.webp",
+  "https://fonts.googleapis.com/css2?family=Inter": "/assets-rev/7b9ce1.a2b3c4d5.css"
+}
+```
+
+### Configuration
+
+When neither `--config` nor `--project` is given, `facet` searches the current working directory in priority order:
+
+1. `facet.toml`
+2. `facet.yaml`
+3. `facet.yml`
+4. `facet.json`
+5. `project.toml`
+
+Pass `--config -` to disable auto-discovery. Configuration precedence is:
+
+```text
+CLI flags > selected target profile > top-level config > built-in defaults
+```
+
+#### `facet.toml` (also supports YAML and JSON)
+
+```toml
+src_dir = "assets"
+rev_dir = "assets-rev"
+default_destination = "static"
+
+# Optional: override default rewritten file extensions
+# rewrite_extensions = [".css", ".html", ".js", ".json", ".mjs", ".svg", ".toml", ".webmanifest", ".xml"]
+
+[destinations.static]
+base_url = "https://cdn.example.com/site/prod/assets-rev/"
+path_layout = "flatten"         # preserve | flatten | strip_prefix
+encode_paths = true             # RFC 3986 uppercase %HH encoding (default: true)
+
+[destinations.media]
+base_url = "https://media.example.com/site/prod/"
+path_layout = "strip_prefix"
+strip_prefix = "/assets-rev/"
+
+[[routes]]
+match = ["**/*.webp", "**/*.png", "**/*.jpg", "**/*.jpeg"]
+destination = "media"
+
+[targets.prod]
+[targets.prod.destinations.static]
+base_url = "https://cdn.example.com/site/prod/assets-rev/"
+[targets.prod.destinations.media]
+base_url = "https://media.example.com/site/prod/"
+
+[targets.dev]
+[targets.dev.destinations.static]
+base_url = "https://cdn-dev.example.com/site/dev/assets-rev/"
+[targets.dev.destinations.media]
+base_url = "https://media-dev.example.com/site/dev/"
+```
+
+- **Path layouts**:
+  - `preserve`: keeps the normalized relative revved path (e.g., `assets-rev/app.1f81c53a.css`).
+  - `flatten`: uses the basename only (`app.1f81c53a.css`); fails if two distinct revved paths collide on the same destination.
+  - `strip_prefix`: strips `strip_prefix` (e.g., `/assets-rev/`) and keeps the remainder; fails if a routed asset does not match the prefix.
+- **Routes**: evaluated in order (first match wins) using case-insensitive doublestar globs (`*`, `**`, `?`, `[abc]`, `{a,b}`) against the manifest source key. Unmatched entries use `default_destination`.
+- **Targets**: isolated profiles selected with `--target <NAME>`. Destination `base_url` values must use `https://` unless `--allow-http` (or `allow_http = true`) is set.
+
+#### Shared `project.toml`
+
+`facet` can also read a shared `project.toml` (auto-discovered as a fallback, or passed explicitly via `--project PATH`):
+
+```toml
+[cdnware]
+src = "assets"
+dest = "assets-rev"
+
+[takeoff.default]
+cdn_base_url = "https://cdn.example.com/site/prod/assets-rev/"
+
+[takeoff.dev]
+cdn_base_url = "https://cdn.example.com/site/dev/assets-rev/"
+```
+
+Without `--target`, `[takeoff.default]` is selected; `--target dev` selects `[takeoff.dev]`. An optional `[facet]` table can provide additional `facet` settings. Unrelated tables in `project.toml` are ignored, and config error messages never echo raw config values.
+
+### CLI Options
+
+| Option | Description |
+| --- | --- |
+| `--manifest PATH` | Input JSON manifest file path, or `-` for `stdin` (required). |
+| `--match-revved` | Also match canonical revved paths (`/assets-rev/...`) in site files. |
+| `--config PATH` | Config file path (`.toml`, `.yaml`, `.yml`, `.json`), or `-` to disable discovery. |
+| `--project PATH` | Path to a shared `project.toml` (cannot be combined with `--config`). |
+| `--target NAME` | Named target profile from config or `project.toml`. |
+| `--cdn URL` | Single-CDN absolute base URL for zero-config mode. |
+| `--path-layout MODE` | Override path layout: `preserve`, `flatten`, or `strip_prefix`. |
+| `--out DIR` | Write rewritten site atomically to `DIR`. |
+| `--in-place` | Rewrite matching files in place inside `<INPUT_DIR>`. |
+| `--link-mode MODE` | Strategy for untouched files with `--out`: `copy` (default), `hardlink`, or `symlink`. |
+| `--manifest-out PATH` | Also write the output JSON manifest atomically to `PATH`. |
+| `--dry-run` | Validate config/manifest (and `--strict` checks) and print output manifest without writing files. |
+| `--src-dir DIR` | Source assets directory to skip (default: `assets`). |
+| `--rev-dir DIR` | Revved assets directory whose textual assets are rewritten (default: `assets-rev`). |
+| `--rewrite-ext EXT` | Repeatable extension to rewrite; replaces the built-in default list. |
+| `--exclude-dir DIR` | Repeatable additional directory to skip (mirrored untouched in `--out`). |
+| `--allow-http` | Allow `http://` destination `base_url` values (for local testing). |
+| `--strict` | Fail before writing if any manifest entry is unreferenced or any route is unused. |
+| `-h`, `--help` | Show help message and exit. |
+| `-V`, `--version` | Show version string and exit. |
+
+Default rewritten extensions: `.css`, `.html`, `.js`, `.json`, `.mjs`, `.svg`, `.toml`, `.webmanifest`, `.xml`.
+
+### Exit Codes
+
+- `0`: Success.
+- `1`: Runtime, validation, I/O, safety, or `--strict` error.
+- `2`: CLI usage error (invalid or missing flags/arguments).
+
+## Development
+
+### Prerequisites
+
+- `clang` (default compiler; required for `asan`, `tsan`, and `fuzz` targets) or `gcc`
+- GNU `make`
+- `bash` (for integration test scripts)
+- `musl-tools` (`musl-gcc`, optional, for `make static`)
+
+### Project Layout
+
+```text
+include/facet.h       Version, exit codes, and status enums
+src/
+  main.c               CLI argument parsing and pipeline orchestration
+  arena.{h,c}          Arena allocator, growable byte buffer, error formatting
+  url.{h,c}            Strict URL validation, RFC 3986 encoding, path layout transforms
+  glob.{h,c}           Bounded doublestar glob matcher
+  manifest.{h,c}       Strict JSON manifest parser and deterministic emitter
+  config.{h,c}         TOML/YAML/JSON & project.toml loader, target resolution, redaction
+  scanner.{h,c}        Single-pass Aho-Corasick byte scanner with boundary guards
+  fs_ops.{h,c}         TOCTOU-resistant tree discovery and atomic staging/commits
+  worker.{h,c}         Multithreaded rewrite worker pool
+tests/
+  unit/                C unit tests (utest.h)
+  integration/         End-to-end Bash test suites
+  fuzz/                libFuzzer harnesses (url, glob, manifest, config, scanner)
+third_party/           Vendored C libraries (yyjson, tomlc17, libyaml, stb_ds, cwalk, optparse, utest)
+```
+
+### Building & Testing
+
+The `Makefile` compiles all project sources as strict C17 (`-Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -Wstrict-prototypes -Wformat=2 -Wundef`).
+
+| Target | Command | Description |
+| --- | --- | --- |
+| Release (default) | `make` / `make release` | Hardened `-O2` PIE binary (`./facet`). |
+| Debug | `make debug` | Unoptimized `-O0 -g3` binary copied to `./facet`. |
+| Static | `make static` | Fully static binary via `musl-gcc` copied to `./facet`. |
+| Test | `make test` | Builds and runs all unit tests and integration suites. |
+| GCC test | `make CC=gcc BUILD_DIR=build/gcc test` | Runs the full test suite under GCC. |
+| ASan + UBSan | `make asan` | Runs unit and integration suites under AddressSanitizer and UndefinedBehaviorSanitizer. |
+| TSan | `make tsan` | Runs unit and integration suites under ThreadSanitizer. |
+| Fuzz | `make fuzz` | Builds all libFuzzer harnesses under `build/fuzz/`. |
+| Clean | `make clean` | Removes `build/` and `./facet`. |
+
+**Running a single test or fuzzer:**
+
+```bash
+# Single unit test (after `make test`)
+./build/test/unit/test_scanner
+
+# Single integration test
+FACET_BIN=./build/test/facet bash tests/integration/test_fanout.sh
+
+# Smoke-run a libFuzzer harness (after `make fuzz`)
+./build/fuzz/fuzz_scanner -runs=1000
+```
+
+### CI & Releases
+
+The Forgejo workflow in [`.forgejo/workflows/ci.yml`](.forgejo/workflows/ci.yml) runs on pushes and pull requests to `main`:
+- Unit and integration tests under both `clang` and `gcc`
+- `make asan`, `make tsan`, and smoke-fuzzing of every target in `build/fuzz/fuzz_*`
+- Hardened release build and fully static `musl` binary verification
+
+Pushing a `v*` tag (e.g., `v0.1.0`) builds a stripped static `linux-amd64` binary with `VERSION` set from the tag, verifies zero dynamic dependencies, packages `facet-<tag>-linux-amd64.tar.gz` with `SHA256SUMS`, and publishes a Forgejo release.

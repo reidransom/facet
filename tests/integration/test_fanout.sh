@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREMAP="${PREMAP_BIN:-./premap}"
+FACET="${FACET_BIN:-./facet}"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -112,7 +112,7 @@ cat >"$TMPDIR/manifest.json" <<'EOF'
 EOF
 
 # Multi-target config (TOML)
-cat >"$TMPDIR/premap.toml" <<'EOF'
+cat >"$TMPDIR/facet.toml" <<'EOF'
 src_dir = "assets"
 rev_dir = "assets-rev"
 default_destination = "static"
@@ -171,15 +171,15 @@ EOF
 (cd "$SITE" && find . -type f | sort | xargs sha256sum) >"$TMPDIR/site-before.sha256"
 
 # Fan out to prod (with hardlink + strict), dev, and failover
-"$PREMAP" --config "$TMPDIR/premap.toml" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.toml" --manifest "$TMPDIR/manifest.json" \
     --target prod --link-mode hardlink --exclude-dir extra-skip --strict \
     --out "$TMPDIR/_site-prod" "$SITE" >"$TMPDIR/manifest-prod.json"
 
-"$PREMAP" --config "$TMPDIR/premap.toml" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.toml" --manifest "$TMPDIR/manifest.json" \
     --target dev --exclude-dir extra-skip --strict \
     --out "$TMPDIR/_site-dev" "$SITE" >"$TMPDIR/manifest-dev.json"
 
-"$PREMAP" --config "$TMPDIR/premap.toml" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.toml" --manifest "$TMPDIR/manifest.json" \
     --target failover --exclude-dir extra-skip --strict \
     --out "$TMPDIR/_site-failover" "$SITE" >"$TMPDIR/manifest-failover.json"
 
@@ -258,7 +258,7 @@ diff -u "$TMPDIR/expected-prod.json" "$TMPDIR/manifest-prod.json"
 
 # 7. --in-place mode on a copy of _site
 cp -a "$SITE" "$TMPDIR/_site-inplace"
-"$PREMAP" --config "$TMPDIR/premap.toml" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.toml" --manifest "$TMPDIR/manifest.json" \
     --target dev --in-place --strict "$TMPDIR/_site-inplace" >"$TMPDIR/manifest-inplace.json"
 assert_contains "$TMPDIR/_site-inplace/index.html" 'https://cdn-dev.example.com/site/dev/assets-rev/app.1f81c53a.css'
 assert_contains "$TMPDIR/_site-inplace/assets-rev/app.1f81c53a.css" 'https://media-dev.example.com/site/dev/hero.e15d28a4.webp'
@@ -267,14 +267,14 @@ diff -u "$TMPDIR/manifest-dev.json" "$TMPDIR/manifest-inplace.json"
 
 # 8. Empty manifest "{}"
 printf '{}\n' >"$TMPDIR/empty-manifest.json"
-empty_out="$("$PREMAP" --config - --cdn https://cdn.example.com/assets/ \
+empty_out="$("$FACET" --config - --cdn https://cdn.example.com/assets/ \
     --manifest "$TMPDIR/empty-manifest.json" --out "$TMPDIR/_site-empty" "$SITE")"
 [ "$empty_out" = "{}" ] || fail "expected '{}' for empty manifest, got: $empty_out"
 cmp "$SITE/index.html" "$TMPDIR/_site-empty/index.html"
 cmp "$SITE/assets-rev/hero.e15d28a4.webp" "$TMPDIR/_site-empty/assets-rev/hero.e15d28a4.webp"
 
 # 9. --rewrite-ext replacement (only .html rewritten, .css left untouched)
-"$PREMAP" --config - --cdn https://cdn.example.com/assets/ \
+"$FACET" --config - --cdn https://cdn.example.com/assets/ \
     --manifest "$TMPDIR/manifest.json" --rewrite-ext .html \
     --out "$TMPDIR/_site-ext" "$SITE" >"$TMPDIR/manifest-ext.json"
 assert_contains "$TMPDIR/_site-ext/index.html" 'https://cdn.example.com/assets/app.1f81c53a.css'
@@ -282,18 +282,18 @@ assert_contains "$TMPDIR/_site-ext/assets-rev/app.1f81c53a.css" 'url("./hero.e15
 assert_not_contains "$TMPDIR/_site-ext/app.js" 'https://cdn.example.com/'
 
 # 10. YAML and JSON config formats
-cat >"$TMPDIR/premap.yaml" <<'EOF'
+cat >"$TMPDIR/facet.yaml" <<'EOF'
 default_destination: static
 destinations:
   static:
     base_url: "https://yaml-cdn.example.com/a/"
     path_layout: flatten
 EOF
-"$PREMAP" --config "$TMPDIR/premap.yaml" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.yaml" --manifest "$TMPDIR/manifest.json" \
     --out "$TMPDIR/_site-yaml" "$SITE" >"$TMPDIR/manifest-yaml.json"
 assert_contains "$TMPDIR/_site-yaml/index.html" 'https://yaml-cdn.example.com/a/app.1f81c53a.css'
 
-cat >"$TMPDIR/premap.json" <<'EOF'
+cat >"$TMPDIR/facet.json" <<'EOF'
 {
   "default_destination": "static",
   "destinations": {
@@ -304,7 +304,7 @@ cat >"$TMPDIR/premap.json" <<'EOF'
   }
 }
 EOF
-"$PREMAP" --config "$TMPDIR/premap.json" --manifest "$TMPDIR/manifest.json" \
+"$FACET" --config "$TMPDIR/facet.json" --manifest "$TMPDIR/manifest.json" \
     --out "$TMPDIR/_site-json" "$SITE" >"$TMPDIR/manifest-json.json"
 assert_contains "$TMPDIR/_site-json/index.html" 'https://json-cdn.example.com/b/app.1f81c53a.css'
 

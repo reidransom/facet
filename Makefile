@@ -4,7 +4,7 @@ endif
 CC ?= clang
 STATIC_CC ?= musl-gcc
 
-TARGET := premap
+TARGET := facet
 BUILD_DIR := build
 
 BASE_CPPFLAGS := -D_POSIX_C_SOURCE=200809L -DYAML_DECLARE_STATIC \
@@ -19,7 +19,7 @@ BASE_CPPFLAGS := -D_POSIX_C_SOURCE=200809L -DYAML_DECLARE_STATIC \
                  -isystem third_party/utest
 
 ifdef VERSION
-BASE_CPPFLAGS += -DPREMAP_VERSION_STRING=\"$(VERSION)\"
+BASE_CPPFLAGS += -DFACET_VERSION_STRING=\"$(VERSION)\"
 endif
 
 BASE_CFLAGS := -std=c17
@@ -148,7 +148,7 @@ define RUN_TEST_SUITE
 	done; \
 	for script in $(INTEGRATION_TESTS); do \
 		echo "=== Running $$script ==="; \
-		PREMAP_BIN="$(2)" bash "$$script"; \
+		FACET_BIN="$(2)" bash "$$script"; \
 	done
 endef
 

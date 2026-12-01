@@ -1,24 +1,24 @@
-#ifndef PREMAP_URL_H
-#define PREMAP_URL_H
+#ifndef FACET_URL_H
+#define FACET_URL_H
 
 #include "arena.h"
-#include "premap.h"
+#include "facet.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 typedef enum {
-    PM_LAYOUT_PRESERVE = 0,
-    PM_LAYOUT_FLATTEN,
-    PM_LAYOUT_STRIP_PREFIX
-} pm_path_layout_t;
+    FACET_LAYOUT_PRESERVE = 0,
+    FACET_LAYOUT_FLATTEN,
+    FACET_LAYOUT_STRIP_PREFIX
+} facet_path_layout_t;
 
 /*
  * Parses a layout name ("preserve", "flatten", "strip_prefix") into `out`.
  * Returns false if `s` is not a recognized layout name.
  */
-bool pm_path_layout_parse(pm_slice_t s, pm_path_layout_t *out);
+bool facet_path_layout_parse(facet_slice_t s, facet_path_layout_t *out);
 
 /*
  * Strictly validates a destination `base_url`:
@@ -33,7 +33,7 @@ bool pm_path_layout_parse(pm_slice_t s, pm_path_layout_t *out);
  * Secret redaction: error messages written to `err` NEVER echo any substring
  * of the raw `url` input.
  */
-bool pm_validate_base_url(pm_slice_t url, bool allow_http, pm_err_t *err);
+bool facet_validate_base_url(facet_slice_t url, bool allow_http, facet_err_t *err);
 
 /*
  * Encodes `path` in a single pass using cdnware-compatible RFC 3986 path
@@ -41,7 +41,7 @@ bool pm_validate_base_url(pm_slice_t url, bool allow_http, pm_err_t *err);
  * encoded as uppercase "%HH". Resets `out` and appends a trailing NUL byte
  * without incrementing `out->len`.
  */
-bool pm_encode_rfc3986_path(pm_slice_t path, pm_buf_t *out);
+bool facet_encode_rfc3986_path(facet_slice_t path, facet_buf_t *out);
 
 /*
  * Normalizes a POSIX relative or root-relative asset path via cwalk:
@@ -50,7 +50,7 @@ bool pm_encode_rfc3986_path(pm_slice_t path, pm_buf_t *out);
  *   - Rejects paths that normalize to empty or ".".
  * Resets `out` and appends a trailing NUL byte without incrementing `out->len`.
  */
-bool pm_normalize_rel_path(pm_slice_t path, pm_buf_t *out, pm_err_t *err);
+bool facet_normalize_rel_path(facet_slice_t path, facet_buf_t *out, facet_err_t *err);
 
 /*
  * Constructs the full destination absolute URL for `revved_path` by applying
@@ -58,40 +58,40 @@ bool pm_normalize_rel_path(pm_slice_t path, pm_buf_t *out, pm_err_t *err);
  * the resulting relative path, and joining it onto `base_url`.
  * Resets `out` and appends a trailing NUL byte without incrementing `out->len`.
  */
-bool pm_build_dest_url(pm_slice_t base_url,
-                       pm_path_layout_t layout,
-                       pm_slice_t strip_prefix,
+bool facet_build_dest_url(facet_slice_t base_url,
+                       facet_path_layout_t layout,
+                       facet_slice_t strip_prefix,
                        bool encode_paths,
-                       pm_slice_t revved_path,
-                       pm_buf_t *out,
-                       pm_err_t *err);
+                       facet_slice_t revved_path,
+                       facet_buf_t *out,
+                       facet_err_t *err);
 
 /* -------------------------------------------------------------------------
  * Flatten collision tracker
  * ------------------------------------------------------------------------- */
 
-typedef struct pm_flatten_entry {
+typedef struct facet_flatten_entry {
     char *key;
     const char *value; /* canonical normalized revved path */
-} pm_flatten_entry_t;
+} facet_flatten_entry_t;
 
 typedef struct {
-    pm_flatten_entry_t *map;
-    pm_arena_t arena;
-} pm_flatten_tracker_t;
+    facet_flatten_entry_t *map;
+    facet_arena_t arena;
+} facet_flatten_tracker_t;
 
-void pm_flatten_tracker_init(pm_flatten_tracker_t *tracker);
-void pm_flatten_tracker_free(pm_flatten_tracker_t *tracker);
+void facet_flatten_tracker_init(facet_flatten_tracker_t *tracker);
+void facet_flatten_tracker_free(facet_flatten_tracker_t *tracker);
 
 /*
  * Records `(dest_idx, basename(norm(revved_path))) -> norm(revved_path)`.
  * Succeeds if unseen or if the same canonical normalized revved path is seen
- * again (deduplicated manifest entries). Fails with PM_ERR_COLLISION if a
+ * again (deduplicated manifest entries). Fails with FACET_ERR_COLLISION if a
  * distinct canonical revved path flattens to the same basename on `dest_idx`.
  */
-bool pm_flatten_collision_check(pm_flatten_tracker_t *tracker,
+bool facet_flatten_collision_check(facet_flatten_tracker_t *tracker,
                                 size_t dest_idx,
-                                pm_slice_t revved_path,
-                                pm_err_t *err);
+                                facet_slice_t revved_path,
+                                facet_err_t *err);
 
-#endif /* PREMAP_URL_H */
+#endif /* FACET_URL_H */

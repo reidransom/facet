@@ -45,7 +45,7 @@ pnpm-debug.log*
 /build/
 /dist/
 /coverage/
-/premap
+/facet
 
 # Go
 /bin/

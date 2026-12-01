@@ -1,4 +1,4 @@
-#include "premap.h"
+#include "facet.h"
 
 #include "cwalk.h"
 #include "optparse.h"
@@ -10,12 +10,12 @@
 
 #include <string.h>
 
-UTEST(smoke, premap_header) {
-    ASSERT_EQ(PM_OK, 0);
-    ASSERT_EQ(PM_EXIT_OK, 0);
-    ASSERT_EQ(PM_EXIT_ERR, 1);
-    ASSERT_EQ(PM_EXIT_USAGE, 2);
-    ASSERT_TRUE(strlen(PREMAP_VERSION_STRING) > 0);
+UTEST(smoke, facet_header) {
+    ASSERT_EQ(FACET_OK, 0);
+    ASSERT_EQ(FACET_EXIT_OK, 0);
+    ASSERT_EQ(FACET_EXIT_ERR, 1);
+    ASSERT_EQ(FACET_EXIT_USAGE, 2);
+    ASSERT_TRUE(strlen(FACET_VERSION_STRING) > 0);
 }
 
 UTEST(smoke, yyjson_parse_and_read) {
@@ -108,7 +108,7 @@ UTEST(smoke, cwalk_normalize_and_basename) {
 }
 
 UTEST(smoke, optparse_long_flags) {
-    char arg0[] = "premap";
+    char arg0[] = "facet";
     char arg1[] = "--target";
     char arg2[] = "prod";
     char arg3[] = "public";

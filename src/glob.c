@@ -33,13 +33,13 @@ static inline bool glob_is_control_byte(uint8_t c) {
  * Key normalization
  * ------------------------------------------------------------------------- */
 
-pm_slice_t pm_glob_normalize_key(pm_slice_t source_key) {
+facet_slice_t facet_glob_normalize_key(facet_slice_t source_key) {
     if (source_key.ptr == NULL || source_key.len == 0) {
-        pm_slice_t empty = {NULL, 0};
+        facet_slice_t empty = {NULL, 0};
         return empty;
     }
     if (source_key.ptr[0] == (uint8_t)'/') {
-        pm_slice_t trimmed = {source_key.ptr + 1, source_key.len - 1};
+        facet_slice_t trimmed = {source_key.ptr + 1, source_key.len - 1};
         return trimmed;
     }
     return source_key;
@@ -52,23 +52,23 @@ pm_slice_t pm_glob_normalize_key(pm_slice_t source_key) {
 /*
  * Validates a character class starting at `pat.ptr[open_pos] == '['`.
  * On success, stores the index immediately after the closing ']' in `*end_out`
- * and returns PM_OK.
+ * and returns FACET_OK.
  */
-static pm_status_t glob_validate_char_class(pm_slice_t pat,
+static facet_status_t glob_validate_char_class(facet_slice_t pat,
                                             size_t open_pos,
                                             size_t *end_out,
-                                            pm_err_t *err) {
+                                            facet_err_t *err) {
     size_t i = open_pos + 1;
     if (i >= pat.len) {
-        pm_err_set(err, PM_ERR_ROUTE, "glob pattern has unclosed character class");
-        return PM_ERR_ROUTE;
+        facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has unclosed character class");
+        return FACET_ERR_ROUTE;
     }
 
     if (pat.ptr[i] == (uint8_t)'!' || pat.ptr[i] == (uint8_t)'^') {
         i++;
         if (i >= pat.len) {
-            pm_err_set(err, PM_ERR_ROUTE, "glob pattern has unclosed character class");
-            return PM_ERR_ROUTE;
+            facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has unclosed character class");
+            return FACET_ERR_ROUTE;
         }
     }
 
@@ -76,15 +76,15 @@ static pm_status_t glob_validate_char_class(pm_slice_t pat,
     while (i < pat.len) {
         if (!first && pat.ptr[i] == (uint8_t)']') {
             *end_out = i + 1;
-            return PM_OK;
+            return FACET_OK;
         }
         first = false;
 
         uint8_t lo = 0;
         if (pat.ptr[i] == (uint8_t)'\\') {
             if (i + 1 >= pat.len) {
-                pm_err_set(err, PM_ERR_ROUTE, "glob pattern has unclosed character class");
-                return PM_ERR_ROUTE;
+                facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has unclosed character class");
+                return FACET_ERR_ROUTE;
             }
             lo = pat.ptr[i + 1];
             i += 2;
@@ -99,8 +99,8 @@ static pm_status_t glob_validate_char_class(pm_slice_t pat,
             uint8_t hi = 0;
             if (pat.ptr[i] == (uint8_t)'\\') {
                 if (i + 1 >= pat.len) {
-                    pm_err_set(err, PM_ERR_ROUTE, "glob pattern has unclosed character class");
-                    return PM_ERR_ROUTE;
+                    facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has unclosed character class");
+                    return FACET_ERR_ROUTE;
                 }
                 hi = pat.ptr[i + 1];
                 i += 2;
@@ -110,14 +110,14 @@ static pm_status_t glob_validate_char_class(pm_slice_t pat,
             }
 
             if (lo > hi) {
-                pm_err_set(err, PM_ERR_ROUTE, "glob pattern has inverted character class range");
-                return PM_ERR_ROUTE;
+                facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has inverted character class range");
+                return FACET_ERR_ROUTE;
             }
         }
     }
 
-    pm_err_set(err, PM_ERR_ROUTE, "glob pattern has unclosed character class");
-    return PM_ERR_ROUTE;
+    facet_err_set(err, FACET_ERR_ROUTE, "glob pattern has unclosed character class");
+    return FACET_ERR_ROUTE;
 }
 
 /*
@@ -125,7 +125,7 @@ static pm_status_t glob_validate_char_class(pm_slice_t pat,
  * `pat.ptr[open_pos] == '['`. Never matches '/'.
  * Returns false only if the class itself is malformed.
  */
-static bool glob_match_char_class(pm_slice_t pat,
+static bool glob_match_char_class(facet_slice_t pat,
                                   size_t open_pos,
                                   uint8_t sc,
                                   size_t *end_out,
@@ -217,50 +217,50 @@ static bool glob_match_char_class(pm_slice_t pat,
  * ------------------------------------------------------------------------- */
 
 typedef struct {
-    pm_slice_t pat;
+    facet_slice_t pat;
     size_t pos;
     size_t brace_groups;
-    pm_err_t *err;
+    facet_err_t *err;
 } glob_validator_t;
 
-static pm_status_t glob_validate_seq(glob_validator_t *v,
+static facet_status_t glob_validate_seq(glob_validator_t *v,
                                      size_t brace_depth,
                                      size_t *expansions_out);
 
-static pm_status_t glob_validate_brace_group(glob_validator_t *v,
+static facet_status_t glob_validate_brace_group(glob_validator_t *v,
                                              size_t brace_depth,
                                              size_t *expansions_out) {
-    if (brace_depth > PM_GLOB_MAX_BRACE_DEPTH) {
-        pm_err_set(v->err, PM_ERR_ROUTE,
+    if (brace_depth > FACET_GLOB_MAX_BRACE_DEPTH) {
+        facet_err_set(v->err, FACET_ERR_ROUTE,
                    "glob pattern exceeds maximum brace nesting depth");
-        return PM_ERR_ROUTE;
+        return FACET_ERR_ROUTE;
     }
 
     v->brace_groups++;
-    if (v->brace_groups > PM_GLOB_MAX_BRACE_GROUPS) {
-        pm_err_set(v->err, PM_ERR_ROUTE,
+    if (v->brace_groups > FACET_GLOB_MAX_BRACE_GROUPS) {
+        facet_err_set(v->err, FACET_ERR_ROUTE,
                    "glob pattern exceeds maximum brace complexity");
-        return PM_ERR_ROUTE;
+        return FACET_ERR_ROUTE;
     }
 
     size_t total_alts = 0;
     for (;;) {
         size_t alt_exp = 0;
-        pm_status_t st = glob_validate_seq(v, brace_depth, &alt_exp);
-        if (st != PM_OK) {
+        facet_status_t st = glob_validate_seq(v, brace_depth, &alt_exp);
+        if (st != FACET_OK) {
             return st;
         }
 
-        if (!pm_add_size(total_alts, alt_exp, &total_alts) ||
-            total_alts > PM_GLOB_MAX_EXPANSIONS) {
-            pm_err_set(v->err, PM_ERR_ROUTE,
+        if (!facet_add_size(total_alts, alt_exp, &total_alts) ||
+            total_alts > FACET_GLOB_MAX_EXPANSIONS) {
+            facet_err_set(v->err, FACET_ERR_ROUTE,
                        "glob pattern exceeds maximum brace complexity");
-            return PM_ERR_ROUTE;
+            return FACET_ERR_ROUTE;
         }
 
         if (v->pos >= v->pat.len) {
-            pm_err_set(v->err, PM_ERR_ROUTE, "glob pattern has unclosed brace");
-            return PM_ERR_ROUTE;
+            facet_err_set(v->err, FACET_ERR_ROUTE, "glob pattern has unclosed brace");
+            return FACET_ERR_ROUTE;
         }
 
         uint8_t sep = v->pat.ptr[v->pos];
@@ -271,15 +271,15 @@ static pm_status_t glob_validate_brace_group(glob_validator_t *v,
         if (sep == (uint8_t)'}') {
             v->pos++; /* consume '}' */
             *expansions_out = total_alts;
-            return PM_OK;
+            return FACET_OK;
         }
 
-        pm_err_set(v->err, PM_ERR_ROUTE, "glob pattern has unclosed brace");
-        return PM_ERR_ROUTE;
+        facet_err_set(v->err, FACET_ERR_ROUTE, "glob pattern has unclosed brace");
+        return FACET_ERR_ROUTE;
     }
 }
 
-static pm_status_t glob_validate_seq(glob_validator_t *v,
+static facet_status_t glob_validate_seq(glob_validator_t *v,
                                      size_t brace_depth,
                                      size_t *expansions_out) {
     size_t product = 1;
@@ -289,8 +289,8 @@ static pm_status_t glob_validate_seq(glob_validator_t *v,
 
         if (c == (uint8_t)'\\') {
             if (v->pos + 1 >= v->pat.len) {
-                pm_err_set(v->err, PM_ERR_ROUTE, "glob pattern has trailing escape");
-                return PM_ERR_ROUTE;
+                facet_err_set(v->err, FACET_ERR_ROUTE, "glob pattern has trailing escape");
+                return FACET_ERR_ROUTE;
             }
             v->pos += 2;
             continue;
@@ -298,8 +298,8 @@ static pm_status_t glob_validate_seq(glob_validator_t *v,
 
         if (c == (uint8_t)'[') {
             size_t class_end = 0;
-            pm_status_t st = glob_validate_char_class(v->pat, v->pos, &class_end, v->err);
-            if (st != PM_OK) {
+            facet_status_t st = glob_validate_char_class(v->pat, v->pos, &class_end, v->err);
+            if (st != FACET_OK) {
                 return st;
             }
             v->pos = class_end;
@@ -309,24 +309,24 @@ static pm_status_t glob_validate_seq(glob_validator_t *v,
         if (c == (uint8_t)'{') {
             v->pos++; /* consume '{' */
             size_t group_exp = 0;
-            pm_status_t st = glob_validate_brace_group(v, brace_depth + 1, &group_exp);
-            if (st != PM_OK) {
+            facet_status_t st = glob_validate_brace_group(v, brace_depth + 1, &group_exp);
+            if (st != FACET_OK) {
                 return st;
             }
-            if (!pm_mul_size(product, group_exp, &product) ||
-                product > PM_GLOB_MAX_EXPANSIONS) {
-                pm_err_set(v->err, PM_ERR_ROUTE,
+            if (!facet_mul_size(product, group_exp, &product) ||
+                product > FACET_GLOB_MAX_EXPANSIONS) {
+                facet_err_set(v->err, FACET_ERR_ROUTE,
                            "glob pattern exceeds maximum brace complexity");
-                return PM_ERR_ROUTE;
+                return FACET_ERR_ROUTE;
             }
             continue;
         }
 
         if (c == (uint8_t)'}') {
             if (brace_depth == 0) {
-                pm_err_set(v->err, PM_ERR_ROUTE,
+                facet_err_set(v->err, FACET_ERR_ROUTE,
                            "glob pattern has unmatched closing brace");
-                return PM_ERR_ROUTE;
+                return FACET_ERR_ROUTE;
             }
             break;
         }
@@ -339,26 +339,26 @@ static pm_status_t glob_validate_seq(glob_validator_t *v,
     }
 
     *expansions_out = product;
-    return PM_OK;
+    return FACET_OK;
 }
 
-pm_status_t pm_glob_validate(pm_slice_t pattern, pm_err_t *err) {
-    pm_err_clear(err);
+facet_status_t facet_glob_validate(facet_slice_t pattern, facet_err_t *err) {
+    facet_err_clear(err);
 
     if (pattern.ptr == NULL || pattern.len == 0) {
-        pm_err_set(err, PM_ERR_ROUTE, "glob pattern must not be empty");
-        return PM_ERR_ROUTE;
+        facet_err_set(err, FACET_ERR_ROUTE, "glob pattern must not be empty");
+        return FACET_ERR_ROUTE;
     }
 
-    if (pattern.len > PM_GLOB_MAX_PATTERN_LEN) {
-        pm_err_set(err, PM_ERR_ROUTE, "glob pattern exceeds maximum length");
-        return PM_ERR_ROUTE;
+    if (pattern.len > FACET_GLOB_MAX_PATTERN_LEN) {
+        facet_err_set(err, FACET_ERR_ROUTE, "glob pattern exceeds maximum length");
+        return FACET_ERR_ROUTE;
     }
 
     for (size_t i = 0; i < pattern.len; i++) {
         if (glob_is_control_byte(pattern.ptr[i])) {
-            pm_err_set(err, PM_ERR_ROUTE, "glob pattern contains control byte");
-            return PM_ERR_ROUTE;
+            facet_err_set(err, FACET_ERR_ROUTE, "glob pattern contains control byte");
+            return FACET_ERR_ROUTE;
         }
     }
 
@@ -377,12 +377,12 @@ pm_status_t pm_glob_validate(pm_slice_t pattern, pm_err_t *err) {
  * ------------------------------------------------------------------------- */
 
 typedef enum {
-    PM_DSTAR_NONE = 0,
-    PM_DSTAR_ANY,   /* bare '**': matches 0+ of any byte including '/' */
-    PM_DSTAR_SLASH  /* segment-bounded doublestar + '/': matches 0+ segments */
-} pm_dstar_mode_t;
+    FACET_DSTAR_NONE = 0,
+    FACET_DSTAR_ANY,   /* bare '**': matches 0+ of any byte including '/' */
+    FACET_DSTAR_SLASH  /* segment-bounded doublestar + '/': matches 0+ segments */
+} facet_dstar_mode_t;
 
-static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
+static bool glob_match_nobrace(facet_slice_t pat, facet_slice_t subj, size_t *steps) {
     size_t pi = 0;
     size_t si = 0;
     bool at_seg_start = true;
@@ -391,12 +391,12 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
     size_t star_p = 0;
     size_t star_s = 0;
 
-    pm_dstar_mode_t dstar_mode = PM_DSTAR_NONE;
+    facet_dstar_mode_t dstar_mode = FACET_DSTAR_NONE;
     size_t dstar_p = 0;
     size_t dstar_s = 0;
 
     for (;;) {
-        if (*steps >= PM_GLOB_MAX_STEPS) {
+        if (*steps >= FACET_GLOB_MAX_STEPS) {
             return false;
         }
         (*steps)++;
@@ -414,7 +414,7 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
                     pi += stars;
                     if (at_seg_start && pi < pat.len && pat.ptr[pi] == (uint8_t)'/') {
                         pi++; /* consume '/' */
-                        dstar_mode = PM_DSTAR_SLASH;
+                        dstar_mode = FACET_DSTAR_SLASH;
                         dstar_p = pi;
                         dstar_s = si;
                         has_star = false;
@@ -424,7 +424,7 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
                             /* Trailing bare '**' matches any remaining bytes. */
                             return true;
                         }
-                        dstar_mode = PM_DSTAR_ANY;
+                        dstar_mode = FACET_DSTAR_ANY;
                         dstar_p = pi;
                         dstar_s = si;
                         has_star = false;
@@ -499,7 +499,7 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
         has_star = false;
 
         /* Backtrack doublestar (bare or segment-bounded). */
-        if (dstar_mode == PM_DSTAR_ANY) {
+        if (dstar_mode == FACET_DSTAR_ANY) {
             if (dstar_s < subj.len) {
                 dstar_s++;
                 si = dstar_s;
@@ -507,7 +507,7 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
                 at_seg_start = false;
                 continue;
             }
-        } else if (dstar_mode == PM_DSTAR_SLASH) {
+        } else if (dstar_mode == FACET_DSTAR_SLASH) {
             const uint8_t *slash = NULL;
             if (dstar_s < subj.len) {
                 slash = (const uint8_t *)memchr(subj.ptr + dstar_s, '/', subj.len - dstar_s);
@@ -530,8 +530,8 @@ static bool glob_match_nobrace(pm_slice_t pat, pm_slice_t subj, size_t *steps) {
  * ------------------------------------------------------------------------- */
 
 typedef struct {
-    pm_buf_t scratch;
-    pm_slice_t subject;
+    facet_buf_t scratch;
+    facet_slice_t subject;
     size_t expansions;
     size_t steps;
     bool budget_exceeded;
@@ -541,7 +541,7 @@ typedef struct {
  * Skips over a character class starting at `pat.ptr[pos] == '['`.
  * Returns false if unclosed.
  */
-static bool glob_skip_char_class(pm_slice_t pat, size_t pos, size_t *end_out) {
+static bool glob_skip_char_class(facet_slice_t pat, size_t pos, size_t *end_out) {
     size_t i = pos + 1;
     if (i >= pat.len) {
         return false;
@@ -578,7 +578,7 @@ static bool glob_skip_char_class(pm_slice_t pat, size_t pos, size_t *end_out) {
  *   0 if no brace group exists,
  *  -1 if a syntax error (unmatched '}' or unclosed '{'/'[') was encountered.
  */
-static int glob_find_first_brace(pm_slice_t pat, size_t *open_out, size_t *close_out) {
+static int glob_find_first_brace(facet_slice_t pat, size_t *open_out, size_t *close_out) {
     size_t i = 0;
     while (i < pat.len) {
         uint8_t c = pat.ptr[i];
@@ -644,12 +644,12 @@ static bool glob_expand_and_match(glob_expand_ctx_t *ctx,
                                   size_t pat_offset,
                                   size_t pat_len,
                                   size_t expand_depth) {
-    if (ctx->budget_exceeded || ctx->steps >= PM_GLOB_MAX_STEPS) {
+    if (ctx->budget_exceeded || ctx->steps >= FACET_GLOB_MAX_STEPS) {
         ctx->budget_exceeded = true;
         return false;
     }
 
-    pm_slice_t pat = {ctx->scratch.data + pat_offset, pat_len};
+    facet_slice_t pat = {ctx->scratch.data + pat_offset, pat_len};
     size_t open_pos = 0;
     size_t close_pos = 0;
     int brace_rc = glob_find_first_brace(pat, &open_pos, &close_pos);
@@ -659,14 +659,14 @@ static bool glob_expand_and_match(glob_expand_ctx_t *ctx,
 
     if (brace_rc == 0) {
         ctx->expansions++;
-        if (ctx->expansions > PM_GLOB_MAX_EXPANSIONS) {
+        if (ctx->expansions > FACET_GLOB_MAX_EXPANSIONS) {
             ctx->budget_exceeded = true;
             return false;
         }
         return glob_match_nobrace(pat, ctx->subject, &ctx->steps);
     }
 
-    if (expand_depth >= PM_GLOB_MAX_BRACE_GROUPS) {
+    if (expand_depth >= FACET_GLOB_MAX_BRACE_GROUPS) {
         ctx->budget_exceeded = true;
         return false;
     }
@@ -692,7 +692,7 @@ static bool glob_expand_and_match(glob_expand_ctx_t *ctx,
                 continue;
             }
             if (c == (uint8_t)'[') {
-                pm_slice_t cur_pat = {p, pat_len};
+                facet_slice_t cur_pat = {p, pat_len};
                 size_t class_end = 0;
                 if (!glob_skip_char_class(cur_pat, cursor, &class_end) ||
                     class_end > close_pos) {
@@ -727,15 +727,15 @@ static bool glob_expand_and_match(glob_expand_ctx_t *ctx,
         size_t suffix_offset = close_pos + 1;
         size_t suffix_len = pat_len - suffix_offset;
         size_t next_len = 0;
-        if (!pm_add_size(open_pos, alt_len, &next_len) ||
-            !pm_add_size(next_len, suffix_len, &next_len) ||
-            next_len > PM_GLOB_MAX_PATTERN_LEN) {
+        if (!facet_add_size(open_pos, alt_len, &next_len) ||
+            !facet_add_size(next_len, suffix_len, &next_len) ||
+            next_len > FACET_GLOB_MAX_PATTERN_LEN) {
             ctx->budget_exceeded = true;
             return false;
         }
 
         size_t saved_len = ctx->scratch.len;
-        if (!pm_buf_reserve(&ctx->scratch, next_len)) {
+        if (!facet_buf_reserve(&ctx->scratch, next_len)) {
             ctx->budget_exceeded = true;
             return false;
         }
@@ -779,12 +779,12 @@ static bool glob_expand_and_match(glob_expand_ctx_t *ctx,
     return false;
 }
 
-bool pm_glob_match(pm_slice_t pattern, pm_slice_t subject) {
+bool facet_glob_match(facet_slice_t pattern, facet_slice_t subject) {
     if (subject.ptr == NULL && subject.len > 0) {
         return false;
     }
 
-    if (pm_glob_validate(pattern, NULL) != PM_OK) {
+    if (facet_glob_validate(pattern, NULL) != FACET_OK) {
         return false;
     }
 
@@ -795,17 +795,17 @@ bool pm_glob_match(pm_slice_t pattern, pm_slice_t subject) {
     }
 
     glob_expand_ctx_t ctx;
-    pm_buf_init(&ctx.scratch);
+    facet_buf_init(&ctx.scratch);
     ctx.subject = subject;
     ctx.expansions = 0;
     ctx.steps = 0;
     ctx.budget_exceeded = false;
 
     bool matched = false;
-    if (pm_buf_append_slice(&ctx.scratch, pattern)) {
+    if (facet_buf_append_slice(&ctx.scratch, pattern)) {
         matched = glob_expand_and_match(&ctx, 0, pattern.len, 0);
     }
 
-    pm_buf_free(&ctx.scratch);
+    facet_buf_free(&ctx.scratch);
     return matched;
 }

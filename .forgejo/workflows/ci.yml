@@ -71,24 +71,24 @@ jobs:
         run: |
           set -euo pipefail
           make release
-          ./premap --version
-          ./premap --help > /dev/null
+          ./facet --version
+          ./facet --help > /dev/null
 
       - name: Build and verify static binary (musl)
         run: |
           set -euo pipefail
           make clean
           make static
-          strip --strip-unneeded premap
-          readelf --program-headers --dynamic premap > build/static/elf.txt
+          strip --strip-unneeded facet
+          readelf --program-headers --dynamic facet > build/static/elf.txt
           if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
             echo "Error: static binary has dynamic dependencies" >&2
             exit 1
           fi
-          ./premap --version
+          ./facet --version
           for script in tests/integration/test_*.sh; do
             echo "=== Running $script against static binary ==="
-            PREMAP_BIN="$PWD/premap" bash "$script"
+            FACET_BIN="$PWD/facet" bash "$script"
           done
 
   release:
@@ -131,29 +131,29 @@ jobs:
         run: |
           set -euo pipefail
           make VERSION="$RELEASE_VERSION" static
-          strip --strip-unneeded premap
-          readelf --program-headers --dynamic premap > build/static/elf.txt
+          strip --strip-unneeded facet
+          readelf --program-headers --dynamic facet > build/static/elf.txt
           if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
             echo "Error: release binary is not fully static" >&2
             exit 1
           fi
-          got_version="$(./premap --version)"
-          expected_version="premap ${RELEASE_VERSION}"
+          got_version="$(./facet --version)"
+          expected_version="facet ${RELEASE_VERSION}"
           if [ "$got_version" != "$expected_version" ]; then
             echo "Version mismatch: got '$got_version', expected '$expected_version'" >&2
             exit 1
           fi
           for script in tests/integration/test_*.sh; do
             echo "=== Running $script against release binary ==="
-            PREMAP_BIN="$PWD/premap" bash "$script"
+            FACET_BIN="$PWD/facet" bash "$script"
           done
 
       - name: Package release archive and checksums
         run: |
           set -euo pipefail
           mkdir -p dist
-          archive="premap-${RELEASE_TAG}-linux-amd64.tar.gz"
-          tar -czf "dist/${archive}" premap
+          archive="facet-${RELEASE_TAG}-linux-amd64.tar.gz"
+          tar -czf "dist/${archive}" facet
           (
             cd dist
             sha256sum "${archive}" > SHA256SUMS
@@ -249,7 +249,7 @@ jobs:
                       print(f"Failed to delete existing asset {name} ({del_status}): {del_payload}", file=sys.stderr)
                       sys.exit(1)
 
-              boundary = f"----premap-{uuid.uuid4().hex}"
+              boundary = f"----facet-{uuid.uuid4().hex}"
               file_bytes = path.read_bytes()
               multipart = (
                   f"--{boundary}\r\n"

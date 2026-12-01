@@ -1,9 +1,9 @@
-#ifndef PREMAP_SCANNER_H
-#define PREMAP_SCANNER_H
+#ifndef FACET_SCANNER_H
+#define FACET_SCANNER_H
 
 #include "arena.h"
 #include "manifest.h"
-#include "premap.h"
+#include "facet.h"
 
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -11,31 +11,31 @@
 #include <stdint.h>
 
 /* Sentinel manifest entry index for rules not tied to a manifest entry. */
-#define PM_MANIFEST_ENTRY_NONE SIZE_MAX
+#define FACET_MANIFEST_ENTRY_NONE SIZE_MAX
 
 /*
  * O(1) left- and right-boundary classification tables.
  *
- * PM_RIGHT_BLOCK[b] == 1 for ASCII [A-Za-z0-9._\-/~%] and all bytes >= 0x80.
- * PM_LEFT_BLOCK[b]  == PM_RIGHT_BLOCK[b] plus PM_LEFT_BLOCK[':'] == 1.
+ * FACET_RIGHT_BLOCK[b] == 1 for ASCII [A-Za-z0-9._\-/~%] and all bytes >= 0x80.
+ * FACET_LEFT_BLOCK[b]  == FACET_RIGHT_BLOCK[b] plus FACET_LEFT_BLOCK[':'] == 1.
  */
-extern const uint8_t PM_LEFT_BLOCK[256];
-extern const uint8_t PM_RIGHT_BLOCK[256];
+extern const uint8_t FACET_LEFT_BLOCK[256];
+extern const uint8_t FACET_RIGHT_BLOCK[256];
 
 /*
  * Single rewrite rule compiled into an Aho-Corasick automaton.
  */
 typedef struct {
-    pm_slice_t token;
-    pm_slice_t replacement;
+    facet_slice_t token;
+    facet_slice_t replacement;
     size_t manifest_entry_idx;
-} pm_scan_rule_t;
+} facet_scan_rule_t;
 
 /*
  * Immutable, arena-allocated Aho-Corasick byte scanner.
  * Safe to share concurrently across arbitrary worker threads.
  */
-typedef struct pm_scanner pm_scanner_t;
+typedef struct facet_scanner facet_scanner_t;
 
 /*
  * Boundary-valid match candidate recorded during the single scan pass.
@@ -44,21 +44,21 @@ typedef struct {
     size_t start;
     size_t end;
     uint32_t pat_idx;
-} pm_scan_candidate_t;
+} facet_scan_candidate_t;
 
 /*
  * Reusable per-worker scratch memory for candidate spans.
  * Zero allocations in steady state across repeated scans.
  */
 typedef struct {
-    pm_scan_candidate_t *candidates;
+    facet_scan_candidate_t *candidates;
     size_t len;
     size_t cap;
-} pm_scan_scratch_t;
+} facet_scan_scratch_t;
 
-void pm_scan_scratch_init(pm_scan_scratch_t *scratch);
-void pm_scan_scratch_reset(pm_scan_scratch_t *scratch);
-void pm_scan_scratch_free(pm_scan_scratch_t *scratch);
+void facet_scan_scratch_init(facet_scan_scratch_t *scratch);
+void facet_scan_scratch_reset(facet_scan_scratch_t *scratch);
+void facet_scan_scratch_free(facet_scan_scratch_t *scratch);
 
 /*
  * Compiles `rules[0..rule_count-1]` into an immutable Aho-Corasick automaton
@@ -72,11 +72,11 @@ void pm_scan_scratch_free(pm_scan_scratch_t *scratch);
  * - All replacement bytes are copied into `arena` so callers may release rule
  *   buffers immediately after compilation.
  */
-pm_status_t pm_scanner_compile(const pm_scan_rule_t *rules,
+facet_status_t facet_scanner_compile(const facet_scan_rule_t *rules,
                                size_t rule_count,
-                               pm_arena_t *arena,
-                               pm_scanner_t **out_scanner,
-                               pm_err_t *err);
+                               facet_arena_t *arena,
+                               facet_scanner_t **out_scanner,
+                               facet_err_t *err);
 
 /*
  * Performs a single-pass, binary-safe, leftmost-longest non-overlapping rewrite
@@ -91,14 +91,14 @@ pm_status_t pm_scanner_compile(const pm_scan_rule_t *rules,
  * - `scratch` may be reused across calls on the same worker thread (or passed
  *   as NULL for an internal temporary scratch buffer).
  */
-pm_status_t pm_scanner_rewrite(const pm_scanner_t *scanner,
-                               pm_slice_t input,
-                               pm_buf_t *output,
-                               pm_scan_scratch_t *scratch,
+facet_status_t facet_scanner_rewrite(const facet_scanner_t *scanner,
+                               facet_slice_t input,
+                               facet_buf_t *output,
+                               facet_scan_scratch_t *scratch,
                                _Atomic uint_least8_t *entry_used,
                                size_t entry_used_count,
                                bool *out_changed,
-                               pm_err_t *err);
+                               facet_err_t *err);
 
 /*
  * Builds the site-file scanner from a routed `manifest`:
@@ -107,11 +107,11 @@ pm_status_t pm_scanner_rewrite(const pm_scanner_t *scanner,
  *   - If `match_revved` is true: every entry's canonical root-relative revved
  *     path (`/<norm_revved>`, literal + RFC 3986 encoded variant).
  */
-pm_status_t pm_scanner_compile_site(const pm_manifest_t *manifest,
+facet_status_t facet_scanner_compile_site(const facet_manifest_t *manifest,
                                     bool match_revved,
-                                    pm_arena_t *arena,
-                                    pm_scanner_t **out_scanner,
-                                    pm_err_t *err);
+                                    facet_arena_t *arena,
+                                    facet_scanner_t **out_scanner,
+                                    facet_err_t *err);
 
 /*
  * Builds the revved textual asset scanner for files located inside
@@ -126,11 +126,11 @@ pm_status_t pm_scanner_compile_site(const pm_manifest_t *manifest,
  *   - Canonical root-relative revved path (`/<norm_revved>`, literal + encoded).
  *   - Manifest `source_key` (literal + encoded).
  */
-pm_status_t pm_scanner_compile_revved(const pm_manifest_t *manifest,
-                                      pm_slice_t rev_dir,
-                                      pm_slice_t asset_subdir_rel_to_rev_dir,
-                                      pm_arena_t *arena,
-                                      pm_scanner_t **out_scanner,
-                                      pm_err_t *err);
+facet_status_t facet_scanner_compile_revved(const facet_manifest_t *manifest,
+                                      facet_slice_t rev_dir,
+                                      facet_slice_t asset_subdir_rel_to_rev_dir,
+                                      facet_arena_t *arena,
+                                      facet_scanner_t **out_scanner,
+                                      facet_err_t *err);
 
-#endif /* PREMAP_SCANNER_H */
+#endif /* FACET_SCANNER_H */

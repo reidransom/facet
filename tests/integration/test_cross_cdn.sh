@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREMAP="${PREMAP_BIN:-./premap}"
+FACET="${FACET_BIN:-./facet}"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -104,7 +104,7 @@ match = ["**/*.webp"]
 destination = "media"
 EOF
 
-"$PREMAP" --config "$TMPDIR/config1.toml" --manifest "$TMPDIR/manifest1.json" \
+"$FACET" --config "$TMPDIR/config1.toml" --manifest "$TMPDIR/manifest1.json" \
     --out "$TMPDIR/out1" "$SITE" >"$TMPDIR/out1-manifest.json"
 
 # Criterion 2: Cross-CDN intra-asset proof, filename preserved
@@ -139,7 +139,7 @@ assert_contains "$TMPDIR/out1/index.html" '<a href="/assets/app.js.map">sourcema
 assert_contains "$TMPDIR/out1/index.html" '<a href="/assets-rev/hero.e15d28a4.webp">direct-revved</a>'
 
 # With --match-revved, direct revved ref IS rewritten
-"$PREMAP" --config "$TMPDIR/config1.toml" --manifest "$TMPDIR/manifest1.json" \
+"$FACET" --config "$TMPDIR/config1.toml" --manifest "$TMPDIR/manifest1.json" \
     --match-revved --out "$TMPDIR/out1-revved" "$SITE" >"$TMPDIR/out1-revved-manifest.json"
 assert_contains "$TMPDIR/out1-revved/index.html" '<a href="https://media.example.com/prod/hero.e15d28a4.webp">direct-revved</a>'
 
@@ -158,7 +158,7 @@ cat >"$TMPDIR/manifest2.json" <<'EOF'
   "/assets-rev/a.js": "/assets-rev/b.js"
 }
 EOF
-"$PREMAP" --config - --cdn https://cdn.example.com/ --path-layout preserve \
+"$FACET" --config - --cdn https://cdn.example.com/ --path-layout preserve \
     --manifest "$TMPDIR/manifest2.json" --out "$TMPDIR/out2" "$SITE2" >"$TMPDIR/out2-manifest.json"
 
 assert_contains "$TMPDIR/out2/index.html" '<a href="https://cdn.example.com/assets-rev/a.js">A</a>'

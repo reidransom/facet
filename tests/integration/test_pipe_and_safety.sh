@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREMAP="${PREMAP_BIN:-./premap}"
+FACET="${FACET_BIN:-./facet}"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -67,7 +67,7 @@ base_url = "https://media.example.com/prod/"
 EOF
 
 cat "$TMPDIR/pipe-manifest.json" \
-    | "$PREMAP" --config "$TMPDIR/pipe.toml" --manifest - --target prod --strict \
+    | "$FACET" --config "$TMPDIR/pipe.toml" --manifest - --target prod --strict \
         --out "$TMPDIR/out-pipe" --manifest-out "$TMPDIR/out-pipe-manifest.json" "$SITE" \
     >"$TMPDIR/stdout-pipe-manifest.json"
 
@@ -82,7 +82,7 @@ assert_contains "$TMPDIR/out-pipe/assets-rev/app.1f81c53a.css" 'url("https://med
 # Part 2: --dry-run, --cdn zero-config, --allow-http
 # ---------------------------------------------------------------------------
 cat "$TMPDIR/pipe-manifest.json" \
-    | "$PREMAP" --config "$TMPDIR/pipe.toml" --manifest - --target prod --strict \
+    | "$FACET" --config "$TMPDIR/pipe.toml" --manifest - --target prod --strict \
         --dry-run --out "$TMPDIR/out-dry" --manifest-out "$TMPDIR/dry-manifest.json" "$SITE" \
     >"$TMPDIR/stdout-dry.json"
 
@@ -91,7 +91,7 @@ cat "$TMPDIR/pipe-manifest.json" \
 diff -u "$TMPDIR/stdout-pipe-manifest.json" "$TMPDIR/stdout-dry.json"
 
 # --cdn zero-config with --allow-http
-"$PREMAP" --config - --cdn http://127.0.0.1:8080/static/ --allow-http \
+"$FACET" --config - --cdn http://127.0.0.1:8080/static/ --allow-http \
     --manifest "$TMPDIR/pipe-manifest.json" --out "$TMPDIR/out-http" "$SITE" \
     >"$TMPDIR/http-manifest.json"
 assert_contains "$TMPDIR/out-http/index.html" 'href="http://127.0.0.1:8080/static/app.1f81c53a.css"'
@@ -114,7 +114,7 @@ cat >"$TMPDIR/bin-manifest.json" <<'EOF'
 }
 EOF
 
-"$PREMAP" --config - --cdn https://cdn.example.com/bin/ \
+"$FACET" --config - --cdn https://cdn.example.com/bin/ \
     --manifest "$TMPDIR/bin-manifest.json" --out "$TMPDIR/out-bin" "$BIN_SITE" \
     >"$TMPDIR/bin-out-manifest.json"
 
@@ -133,7 +133,7 @@ printf '<link href="/assets/css/app.css">' >"$ESC_SITE/index.html"
 ln -s "$TMPDIR/outside.txt" "$ESC_SITE/escape-link.html"
 
 rc=0
-"$PREMAP" --config - --cdn https://cdn.example.com/s/ \
+"$FACET" --config - --cdn https://cdn.example.com/s/ \
     --manifest "$TMPDIR/bin-manifest.json" --out "$TMPDIR/out-esc" "$ESC_SITE" \
     >"$TMPDIR/esc.out" 2>"$TMPDIR/esc.err" || rc=$?
 [ "$rc" -eq 1 ] || fail "expected exit 1 on escaping symlink, got $rc"
@@ -144,7 +144,7 @@ ESC_SITE2="$TMPDIR/esc-site2"
 mkdir -p "$ESC_SITE2/sub"
 ln -s "../../outside.txt" "$ESC_SITE2/sub/rel-escape.html"
 rc=0
-"$PREMAP" --config - --cdn https://cdn.example.com/s/ \
+"$FACET" --config - --cdn https://cdn.example.com/s/ \
     --manifest "$TMPDIR/bin-manifest.json" --out "$TMPDIR/out-esc2" "$ESC_SITE2" \
     >"$TMPDIR/esc2.out" 2>"$TMPDIR/esc2.err" || rc=$?
 [ "$rc" -eq 1 ] || fail "expected exit 1 on relative .. escaping symlink, got $rc"
@@ -153,7 +153,7 @@ rc=0
 # --out pointing to a symlink rejected
 ln -s "$TMPDIR/out-bin" "$TMPDIR/out-symlink"
 rc=0
-"$PREMAP" --config - --cdn https://cdn.example.com/s/ \
+"$FACET" --config - --cdn https://cdn.example.com/s/ \
     --manifest "$TMPDIR/bin-manifest.json" --out "$TMPDIR/out-symlink" "$BIN_SITE" \
     >"$TMPDIR/symout.out" 2>"$TMPDIR/symout.err" || rc=$?
 [ "$rc" -eq 1 ] || fail "expected exit 1 when --out is a symlink, got $rc"
@@ -165,7 +165,7 @@ cat >"$TMPDIR/bad-traversal-manifest.json" <<'EOF'
 }
 EOF
 rc=0
-"$PREMAP" --config - --cdn https://cdn.example.com/s/ \
+"$FACET" --config - --cdn https://cdn.example.com/s/ \
     --manifest "$TMPDIR/bad-traversal-manifest.json" --dry-run "$BIN_SITE" \
     >"$TMPDIR/trav.out" 2>"$TMPDIR/trav.err" || rc=$?
 [ "$rc" -eq 1 ] || fail "expected exit 1 on manifest .. traversal, got $rc"
