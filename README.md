@@ -11,7 +11,7 @@ It decouples URL rewriting from upstream asset revisioning (such as `cdnware`): 
 Static `linux-amd64` release archives are published on [Forgejo Releases](https://src.r2ware.dev/reid/facet/releases):
 
 ```bash
-VERSION=v0.1.0
+VERSION=v0.2.0
 curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/facet-${VERSION}-linux-amd64.tar.gz"
 curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c SHA256SUMS
