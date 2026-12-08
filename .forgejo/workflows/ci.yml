@@ -125,7 +125,7 @@ jobs:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends gcc make musl-tools binutils ca-certificates python3
+          apt-get install -y --no-install-recommends gcc make musl-tools binutils ca-certificates python3 gh
 
       - name: Build and test static linux-amd64 release binary
         run: |
@@ -281,3 +281,24 @@ jobs:
               sys.exit(1)
           print(f"Verified release {tag} assets: {', '.join(sorted(expected_names))}")
           PY
+
+      - name: Publish GitHub mirror release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_RELEASE_TOKEN }}
+          GH_PROMPT_DISABLED: "1"
+          GH_REPO: reidransom/facet
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Set the Forgejo Actions secret GITHUB_RELEASE_TOKEN}"
+          assets=("dist/facet-${RELEASE_TAG}-linux-amd64.tar.gz" dist/SHA256SUMS)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag \
+              --title "$RELEASE_TAG" --notes "Release $RELEASE_TAG" \
+              "${flags[@]}" "${assets[@]}"
+          fi
