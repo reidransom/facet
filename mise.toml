@@ -1,0 +1,38 @@
+[tools]
+"github:xpack-dev-tools/clang-xpack" = { version = "21.1.8-1", asset_pattern = "xpack-clang-*-{{ os() }}-{{ arch() }}.tar.gz", bin_path = "xpack-clang-21.1.8-1/bin" }
+ninja = "1.13.2"
+python = "3.12"
+zig = "0.15.2"
+
+[tasks.release]
+alias = "build"
+description = "Build the hardened release executable"
+run = "python scripts/build.py release"
+
+[tasks.debug]
+description = "Build the debug executable"
+run = "python scripts/build.py debug"
+
+[tasks.static]
+description = "Build a static musl executable"
+run = "python scripts/build.py static"
+
+[tasks.test]
+description = "Run unit and integration tests"
+run = "python scripts/build.py test"
+
+[tasks.asan]
+description = "Run tests with AddressSanitizer and UndefinedBehaviorSanitizer"
+run = "python scripts/build.py asan"
+
+[tasks.tsan]
+description = "Run tests with ThreadSanitizer"
+run = "python scripts/build.py tsan"
+
+[tasks.fuzz]
+description = "Build libFuzzer harnesses"
+run = "python scripts/build.py fuzz"
+
+[tasks.clean]
+description = "Remove build outputs"
+run = "python scripts/build.py clean"

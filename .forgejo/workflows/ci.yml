@@ -24,33 +24,41 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up mise
+        uses: https://github.com/jdx/mise-action@v3
+        with:
+          cache: false
+
       - name: Install build and test toolchain
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y clang gcc make
+          apt-get install -y clang gcc
 
       - name: Run unit and integration tests (clang)
-        run: make test
+        run: mise run test
 
       - name: Run ASan + UBSan suite
-        run: make asan
+        run: mise run asan
 
       - name: Run TSan suite
-        run: make tsan
+        run: mise run tsan
 
       - name: Build and smoke-test fuzz targets
         run: |
           set -euo pipefail
-          make fuzz
+          mise run fuzz
           for bin in build/fuzz/fuzz_*; do
             echo "=== Smoke-fuzzing $bin ==="
             "$bin" -runs=100
           done
 
       - name: Run unit and integration tests (gcc)
-        run: make CC=gcc BUILD_DIR=build/gcc test
+        env:
+          CC: gcc
+          BUILD_DIR: build/gcc
+        run: mise run test
 
   build:
     runs-on: ubuntu-latest
@@ -60,25 +68,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up mise
+        uses: https://github.com/jdx/mise-action@v3
+        with:
+          cache: false
+
       - name: Install build toolchain
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends clang gcc make musl-tools binutils
+          apt-get install -y --no-install-recommends clang gcc musl-tools binutils
 
       - name: Build hardened release binary (clang)
         run: |
           set -euo pipefail
-          make release
+          mise run release
           ./facet --version
           ./facet --help > /dev/null
 
       - name: Build and verify static binary (musl)
         run: |
           set -euo pipefail
-          make clean
-          make static
+          mise run clean
+          mise run static
           strip --strip-unneeded facet
           readelf --program-headers --dynamic facet > build/static/elf.txt
           if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
@@ -120,17 +133,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up mise
+        uses: https://github.com/jdx/mise-action@v3
+        with:
+          cache: false
+
       - name: Install release toolchain
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends gcc make musl-tools binutils ca-certificates python3 gh
+          apt-get install -y --no-install-recommends gcc musl-tools binutils ca-certificates python3 gh
 
       - name: Build and test static linux-amd64 release binary
         run: |
           set -euo pipefail
-          make VERSION="$RELEASE_VERSION" static
+          VERSION="$RELEASE_VERSION" mise run static
           strip --strip-unneeded facet
           readelf --program-headers --dynamic facet > build/static/elf.txt
           if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
