@@ -64,8 +64,8 @@ static void test_rm_rf_fd(int dirfd) {
         if (S_ISDIR(st.st_mode)) {
             int sub = openat(dirfd, de->d_name,
                              O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-            if (sub < 0 && errno == EACCES) {
-                (void)fchmodat(dirfd, de->d_name, 0700, 0);
+            if (sub < 0 && errno == EACCES &&
+                fchmodat(dirfd, de->d_name, 0700, AT_SYMLINK_NOFOLLOW) == 0) {
                 sub = openat(dirfd, de->d_name,
                              O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             }
