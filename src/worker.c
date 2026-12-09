@@ -3,10 +3,18 @@
 #include "stb_ds.h"
 
 #include <errno.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <process.h>
+typedef HANDLE facet_thread_t;
+#else
 #include <pthread.h>
+#include <unistd.h>
+typedef pthread_t facet_thread_t;
+#endif
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #define FACET_WORKER_MAX_THREADS ((size_t)256)
 
@@ -94,9 +102,9 @@ facet_status_t facet_worker_build_file_scanners(const facet_tree_t *tree,
 
 typedef struct {
     const facet_worker_opts_t *opts;
-    _Atomic size_t next_idx;
-    _Atomic bool abort_flag;
-    _Atomic bool err_claimed;
+    FACET_ATOMIC(size_t) next_idx;
+    FACET_ATOMIC(bool) abort_flag;
+    FACET_ATOMIC(bool) err_claimed;
     facet_err_t first_err;
 } facet_worker_shared_t;
 
@@ -108,13 +116,13 @@ typedef struct {
 static void facet_worker_record_error(facet_worker_shared_t *shared,
                                    facet_status_t st,
                                    const facet_err_t *local_err) {
-    if (!atomic_exchange_explicit(&shared->err_claimed, true, memory_order_acq_rel)) {
+    if (!facet_atomic_exchange_explicit(&shared->err_claimed, true, memory_order_acq_rel)) {
         shared->first_err = *local_err;
         if (shared->first_err.code == FACET_OK) {
             shared->first_err.code = (int)st;
         }
     }
-    atomic_store_explicit(&shared->abort_flag, true, memory_order_release);
+    facet_atomic_store_explicit(&shared->abort_flag, true, memory_order_release);
 }
 
 static facet_status_t facet_worker_process_one(const facet_worker_opts_t *opts,
@@ -131,7 +139,8 @@ static facet_status_t facet_worker_process_one(const facet_worker_opts_t *opts,
     if (f->is_symlink) {
         if (opts->mode == FACET_MODE_OUT) {
             facet_status_t st = facet_fs_mirror_symlink(opts->stage_root_fd, rel,
-                                                  (const char *)f->symlink_target.ptr, err);
+                                                  (const char *)f->symlink_target.ptr,
+                                                  f->directory_symlink, err);
             if (st != FACET_OK) {
                 return st;
             }
@@ -229,7 +238,11 @@ static facet_status_t facet_worker_process_one(const facet_worker_opts_t *opts,
     return FACET_OK;
 }
 
+#ifdef _WIN32
+static unsigned __stdcall facet_worker_thread_fn(void *arg) {
+#else
 static void *facet_worker_thread_fn(void *arg) {
+#endif
     facet_worker_slot_t *slot = (facet_worker_slot_t *)arg;
     facet_worker_shared_t *shared = slot->shared;
     const facet_worker_opts_t *opts = shared->opts;
@@ -246,10 +259,10 @@ static void *facet_worker_thread_fn(void *arg) {
     facet_err_clear(&local_err);
 
     for (;;) {
-        if (atomic_load_explicit(&shared->abort_flag, memory_order_acquire)) {
+        if (facet_atomic_load_explicit(&shared->abort_flag, memory_order_acquire)) {
             break;
         }
-        size_t idx = atomic_fetch_add_explicit(&shared->next_idx, 1, memory_order_relaxed);
+        size_t idx = facet_atomic_fetch_add_explicit(&shared->next_idx, 1, memory_order_relaxed);
         if (idx >= total_files) {
             break;
         }
@@ -264,7 +277,7 @@ static void *facet_worker_thread_fn(void *arg) {
     facet_scan_scratch_free(&scratch);
     facet_buf_free(&out_buf);
     facet_buf_free(&in_buf);
-    return NULL;
+    return 0;
 }
 
 static size_t facet_choose_thread_count(size_t file_count, size_t max_threads) {
@@ -273,8 +286,14 @@ static size_t facet_choose_thread_count(size_t file_count, size_t max_threads) {
     }
     size_t n = max_threads;
     if (n == 0) {
+#ifdef _WIN32
+        SYSTEM_INFO info;
+        GetSystemInfo(&info);
+        n = info.dwNumberOfProcessors;
+#else
         long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
         n = (ncpu > 0) ? (size_t)ncpu : 1;
+#endif
     }
     if (n > FACET_WORKER_MAX_THREADS) {
         n = FACET_WORKER_MAX_THREADS;
@@ -313,9 +332,9 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
     facet_worker_shared_t shared;
     memset(&shared, 0, sizeof(shared));
     shared.opts = opts;
-    atomic_init(&shared.next_idx, 0);
-    atomic_init(&shared.abort_flag, false);
-    atomic_init(&shared.err_claimed, false);
+    facet_atomic_init(&shared.next_idx, 0);
+    facet_atomic_init(&shared.abort_flag, false);
+    facet_atomic_init(&shared.err_claimed, false);
     facet_err_clear(&shared.first_err);
 
     size_t nthreads = facet_choose_thread_count(opts->tree->file_count, opts->max_threads);
@@ -328,7 +347,7 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
         if (out_stats != NULL) {
             *out_stats = slot.stats;
         }
-        if (atomic_load_explicit(&shared.err_claimed, memory_order_acquire)) {
+        if (facet_atomic_load_explicit(&shared.err_claimed, memory_order_acquire)) {
             if (err != NULL) {
                 *err = shared.first_err;
             }
@@ -338,7 +357,7 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
     }
 
     facet_worker_slot_t *slots = calloc(nthreads, sizeof(facet_worker_slot_t));
-    pthread_t *threads = calloc(nthreads - 1, sizeof(pthread_t));
+    facet_thread_t *threads = calloc(nthreads - 1, sizeof(*threads));
     if (slots == NULL || threads == NULL) {
         free(slots);
         free(threads);
@@ -352,10 +371,15 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
 
     size_t spawned = 0;
     for (size_t i = 0; i < nthreads - 1; i++) {
+#ifdef _WIN32
+        threads[i] = (HANDLE)_beginthreadex(NULL, 0, facet_worker_thread_fn, &slots[i + 1], 0, NULL);
+        int rc = threads[i] ? 0 : errno;
+#else
         int rc = pthread_create(&threads[i], NULL, facet_worker_thread_fn, &slots[i + 1]);
+#endif
         if (rc != 0) {
             facet_err_t spawn_err;
-            facet_err_set(&spawn_err, FACET_ERR_IO, "pthread_create failed: %s", strerror(rc));
+            facet_err_set(&spawn_err, FACET_ERR_IO, "cannot start worker thread: %s", strerror(rc));
             facet_worker_record_error(&shared, FACET_ERR_IO, &spawn_err);
             break;
         }
@@ -363,12 +387,17 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
     }
 
     /* Run slot 0 on the calling thread while sibling workers execute. */
-    if (!atomic_load_explicit(&shared.abort_flag, memory_order_acquire)) {
+    if (!facet_atomic_load_explicit(&shared.abort_flag, memory_order_acquire)) {
         (void)facet_worker_thread_fn(&slots[0]);
     }
 
     for (size_t i = 0; i < spawned; i++) {
+#ifdef _WIN32
+        WaitForSingleObject(threads[i], INFINITE);
+        CloseHandle(threads[i]);
+#else
         (void)pthread_join(threads[i], NULL);
+#endif
     }
 
     facet_worker_stats_t total;
@@ -385,7 +414,7 @@ facet_status_t facet_worker_run(const facet_worker_opts_t *opts,
     free(threads);
     free(slots);
 
-    if (atomic_load_explicit(&shared.err_claimed, memory_order_acquire)) {
+    if (facet_atomic_load_explicit(&shared.err_claimed, memory_order_acquire)) {
         if (err != NULL) {
             *err = shared.first_err;
         }

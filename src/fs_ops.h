@@ -45,6 +45,7 @@ typedef struct {
     off_t size;                /* File size in bytes (0 for symlinks) */
     facet_file_kind_t kind;
     bool is_symlink;           /* Safe internal symlink staying within input root */
+    bool directory_symlink;    /* Windows records the directory bit on the link itself. */
 } facet_file_entry_t;
 
 typedef struct {
@@ -160,6 +161,7 @@ facet_status_t facet_fs_mirror_file(int src_root_fd,
 facet_status_t facet_fs_mirror_symlink(int dst_root_fd,
                                  const char *rel_path,
                                  const char *target,
+                                 bool directory_symlink,
                                  facet_err_t *err);
 
 facet_status_t facet_fs_rewrite_in_place(int root_fd,

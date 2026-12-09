@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "windows_path.h"
+#endif
 
 /* Generous sanity cap for config file reads (16 MiB). */
 #define FACET_CONFIG_MAX_BYTES ((size_t)16u * 1024u * 1024u)
@@ -938,6 +941,10 @@ static bool facet_path_is_project_toml(const char *path) {
         return false;
     }
     const char *base = strrchr(path, '/');
+#ifdef _WIN32
+    const char *backslash = strrchr(path, '\\');
+    if (backslash && (!base || backslash > base)) base = backslash;
+#endif
     base = (base != NULL) ? (base + 1) : path;
     return strcmp(base, "project.toml") == 0;
 }
@@ -3543,8 +3550,15 @@ bool facet_config_discover(const char *cwd_or_null, facet_buf_t *found_path) {
             return false;
         }
 
+#ifdef _WIN32
+        wchar_t *w = win_absolute((const char *)cand.data);
+        DWORD attrs = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+        free(w);
+        if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE))) {
+#else
         struct stat st;
         if (stat((const char *)cand.data, &st) == 0 && S_ISREG(st.st_mode)) {
+#endif
             bool ok = facet_buf_append(found_path, cand.data, cand.len) &&
                       facet_buf_append_nul(found_path);
             facet_buf_free(&cand);
@@ -3703,7 +3717,11 @@ facet_status_t facet_config_parse_project_bytes(facet_slice_t bytes,
 static facet_status_t facet_read_config_file(const char *path, facet_buf_t *out, facet_err_t *err) {
     facet_buf_reset(out);
 
+#ifdef _WIN32
+    FILE *fp = win_fopen_read(path);
+#else
     FILE *fp = fopen(path, "rb");
+#endif
     if (fp == NULL) {
         facet_err_set(err, FACET_ERR_IO, "failed to open config '%s': %s", path, strerror(errno));
         return FACET_ERR_IO;

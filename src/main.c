@@ -12,13 +12,18 @@
 #include "worker.h"
 
 #include <errno.h>
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "windows_path.h"
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 enum {
     OPT_MANIFEST = 256,
@@ -172,7 +177,7 @@ cleanup:
 static facet_status_t check_strict_usage(const facet_config_t *cfg,
                                       const bool *route_used,
                                       const facet_manifest_t *manifest,
-                                      const _Atomic uint_least8_t *entry_used,
+                                      const FACET_ATOMIC(uint_least8_t) *entry_used,
                                       facet_err_t *err) {
     size_t unused_routes = 0;
     for (size_t r = 0; r < cfg->route_count; r++) {
@@ -197,7 +202,7 @@ static facet_status_t check_strict_usage(const facet_config_t *cfg,
         for (size_t i = 0; i < manifest->count; i++) {
             uint_least8_t used = 0;
             if (entry_used != NULL) {
-                used = atomic_load_explicit(&entry_used[i], memory_order_relaxed);
+                used = facet_atomic_load_explicit(&entry_used[i], memory_order_relaxed);
             }
             if (used == 0) {
                 unused_list[unused_entries++] = &manifest->entries[i];
@@ -226,7 +231,11 @@ static facet_status_t check_strict_usage(const facet_config_t *cfg,
     return FACET_OK;
 }
 
+#ifdef _WIN32
+static int facet_cli(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
     static const struct optparse_long longopts[] = {
         {"manifest", OPT_MANIFEST, OPTPARSE_REQUIRED},
         {"match-revved", OPT_MATCH_REVVED, OPTPARSE_NONE},
@@ -282,7 +291,7 @@ int main(int argc, char **argv) {
     facet_buf_t out_json;
     facet_buf_init(&out_json);
 
-    _Atomic uint_least8_t *entry_used = NULL;
+    FACET_ATOMIC(uint_least8_t) *entry_used = NULL;
 
     struct optparse options;
     optparse_init(&options, argv);
@@ -508,14 +517,14 @@ int main(int argc, char **argv) {
 
     /* Stage 6: Execute workers (dry-run, atomic --out, or --in-place) & --strict. */
     if (manifest.count > 0 && strict) {
-        entry_used = calloc(manifest.count, sizeof(_Atomic uint_least8_t));
+        entry_used = calloc(manifest.count, sizeof(FACET_ATOMIC(uint_least8_t)));
         if (entry_used == NULL) {
             fprintf(stderr, "facet: out of memory allocating strict tracking table\n");
             exit_code = FACET_EXIT_ERR;
             goto cleanup;
         }
         for (size_t i = 0; i < manifest.count; i++) {
-            atomic_init(&entry_used[i], 0);
+            facet_atomic_init(&entry_used[i], 0);
         }
     }
 
@@ -685,3 +694,23 @@ cleanup:
     facet_arena_destroy(&arena);
     return exit_code;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wargv) {
+    /* Keep redirected manifests byte-for-byte identical across platforms. */
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0) {
+        perror("facet: setting binary stream mode");
+        return FACET_EXIT_ERR;
+    }
+    char **argv = calloc((size_t)argc + 1, sizeof(*argv));
+    if (!argv) { perror("facet: allocating arguments"); return FACET_EXIT_ERR; }
+    int i = 0;
+    for (; i < argc; ++i) if (!(argv[i] = win_utf8(wargv[i]))) break;
+    int rc = FACET_EXIT_ERR;
+    if (i == argc) rc = facet_cli(argc, argv);
+    else perror("facet: encoding arguments");
+    while (i) free(argv[--i]);
+    free(argv);
+    return rc;
+}
+#endif

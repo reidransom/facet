@@ -783,17 +783,17 @@ static int facet_candidate_cmp(const void *a, const void *b) {
 }
 
 static inline void facet_mark_pattern_used(const facet_ac_pattern_t *pat,
-                                        _Atomic uint_least8_t *entry_used,
+                                        FACET_ATOMIC(uint_least8_t) *entry_used,
                                         size_t entry_used_count) {
     if (pat->first_entry_idx != FACET_MANIFEST_ENTRY_NONE &&
         pat->first_entry_idx < entry_used_count) {
-        atomic_store_explicit(&entry_used[pat->first_entry_idx],
+        facet_atomic_store_explicit(&entry_used[pat->first_entry_idx],
                               (uint_least8_t)1u,
                               memory_order_relaxed);
     }
     for (const facet_pat_owner_t *cur = pat->extra_entries; cur != NULL; cur = cur->next) {
         if (cur->entry_idx < entry_used_count) {
-            atomic_store_explicit(&entry_used[cur->entry_idx],
+            facet_atomic_store_explicit(&entry_used[cur->entry_idx],
                                   (uint_least8_t)1u,
                                   memory_order_relaxed);
         }
@@ -804,7 +804,7 @@ facet_status_t facet_scanner_rewrite(const facet_scanner_t *scanner,
                                facet_slice_t input,
                                facet_buf_t *output,
                                facet_scan_scratch_t *scratch,
-                               _Atomic uint_least8_t *entry_used,
+                               FACET_ATOMIC(uint_least8_t) *entry_used,
                                size_t entry_used_count,
                                bool *out_changed,
                                facet_err_t *err) {

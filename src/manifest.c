@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "windows_path.h"
+#endif
 
 /* Generous sanity cap for manifest file/stdin reads (256 MiB). */
 #define FACET_MANIFEST_MAX_BYTES ((size_t)256u * 1024u * 1024u)
@@ -474,7 +477,11 @@ facet_status_t facet_manifest_load_file(const char *path,
     if (use_stdin) {
         fp = stdin;
     } else {
+#ifdef _WIN32
+        fp = win_fopen_read(path);
+#else
         fp = fopen(path, "rb");
+#endif
         if (fp == NULL) {
             facet_err_set(err, FACET_ERR_IO,
                        "failed to open manifest '%s': %s", path, strerror(errno));

@@ -2,7 +2,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#else
+#elif !defined(_WIN32)
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
@@ -13,23 +13,27 @@
 #include "cwalk.h"
 #include "stb_ds.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "fs_windows.h"
+#else
+#include <dirent.h>
 #include <unistd.h>
+#endif
 
 #define FACET_MAX_WALK_DEPTH ((size_t)256)
 #define FACET_COPY_BUF_SIZE  ((size_t)65536)
 #define FACET_MAX_FILE_BYTES ((size_t)PTRDIFF_MAX)
 
-static _Atomic uint64_t g_tmp_seq = 0;
+static FACET_ATOMIC(uint64_t) g_tmp_seq = 0;
 
 /* -------------------------------------------------------------------------
  * Link mode helpers
@@ -135,18 +139,54 @@ static char *facet_strndup_heap(const char *s, size_t len) {
     return copy;
 }
 
+static size_t facet_root_len(const char *path) {
+#ifdef _WIN32
+    return win_root_len(path);
+#else
+    return path[0] == '/' ? 1u : 0u;
+#endif
+}
+
+static char *facet_parent_copy(const char *path, const char *slash) {
+    if (!slash) return facet_strdup_heap(".");
+    size_t len = (size_t)(slash - path);
+    size_t root = facet_root_len(path);
+    return facet_strndup_heap(path, len < root ? root : len);
+}
+
 static bool facet_path_is_same_or_prefix(const char *prefix, const char *path) {
     if (prefix == NULL || path == NULL) {
         return false;
     }
-    if (strcmp(prefix, "/") == 0) {
-        return path[0] == '/';
+    size_t root = facet_root_len(prefix);
+    if (root && strlen(prefix) == root && prefix[root - 1] == '/') {
+        return strncmp(prefix, path, root) == 0;
     }
     size_t plen = strlen(prefix);
     return strncmp(path, prefix, plen) == 0 &&
            (path[plen] == '\0' || path[plen] == '/');
 }
 
+#ifdef _WIN32
+static bool facet_cwk_normalize_buf(const char *path, facet_buf_t *out) {
+    char *full = win_fullpath(path);
+    if (!full) return false;
+    facet_buf_reset(out);
+    bool ok = facet_buf_append_cstr(out, full) && facet_buf_append_nul(out);
+    free(full);
+    return ok;
+}
+
+static bool facet_cwk_absolute_buf(const char *base, const char *rel, facet_buf_t *out) {
+    facet_buf_t joined;
+    facet_buf_init(&joined);
+    bool ok = facet_buf_append_cstr(&joined, base) &&
+              facet_buf_append_byte(&joined, '/') && facet_buf_append_cstr(&joined, rel) &&
+              facet_buf_append_nul(&joined) && facet_cwk_normalize_buf((const char *)joined.data, out);
+    facet_buf_free(&joined);
+    return ok;
+}
+#else
 static bool facet_cwk_normalize_buf(const char *path, facet_buf_t *out) {
     facet_buf_reset(out);
     cwk_path_set_style(CWK_STYLE_UNIX);
@@ -199,6 +239,7 @@ static bool facet_get_cwd_buf(facet_buf_t *out, facet_err_t *err) {
         cap = next_cap;
     }
 }
+#endif
 
 /*
  * Canonicalizes a path that may not exist yet by walking up to the deepest
@@ -211,6 +252,13 @@ static facet_status_t facet_canonicalize_maybe_missing(const char *path,
     facet_buf_t abs_buf;
     facet_buf_init(&abs_buf);
 
+#ifdef _WIN32
+    if (!facet_cwk_normalize_buf(path, &abs_buf)) {
+        facet_err_set(err, FACET_ERR_IO, "cannot resolve path '%s': %s", path, strerror(errno));
+        facet_buf_free(&abs_buf);
+        return FACET_ERR_IO;
+    }
+#else
     if (path[0] == '/') {
         if (!facet_buf_append_cstr(&abs_buf, path) || !facet_buf_append_nul(&abs_buf)) {
             facet_buf_free(&abs_buf);
@@ -236,9 +284,10 @@ static facet_status_t facet_canonicalize_maybe_missing(const char *path,
             return FACET_ERR_NOMEM;
         }
     }
+#endif
 
-    /* Trim trailing slashes except for root "/" */
-    while (abs_buf.len > 1 && abs_buf.data[abs_buf.len - 1] == (uint8_t)'/') {
+    size_t root = facet_root_len((const char *)abs_buf.data);
+    while (abs_buf.len > root && abs_buf.data[abs_buf.len - 1] == (uint8_t)'/') {
         abs_buf.len--;
     }
     abs_buf.data[abs_buf.len] = '\0';
@@ -262,17 +311,17 @@ static facet_status_t facet_canonicalize_maybe_missing(const char *path,
                        path, strerror(saved_errno));
             return FACET_ERR_IO;
         }
-        if (split == 0) {
+        if (split <= root) {
             facet_buf_free(&abs_buf);
             facet_err_set(err, FACET_ERR_IO, "cannot resolve root for path '%s'", path);
             return FACET_ERR_IO;
         }
         /* Find previous '/' */
         size_t pos = split;
-        while (pos > 0 && abs_buf.data[pos - 1] != (uint8_t)'/') {
+        while (pos > root && abs_buf.data[pos - 1] != (uint8_t)'/') {
             pos--;
         }
-        while (pos > 0 && abs_buf.data[pos - 1] == (uint8_t)'/') {
+        while (pos > root && abs_buf.data[pos - 1] == (uint8_t)'/') {
             pos--;
         }
         split = pos;
@@ -303,11 +352,16 @@ static facet_status_t facet_canonicalize_maybe_missing(const char *path,
 }
 
 static bool facet_trim_trailing_slashes_copy(const char *path, facet_buf_t *out) {
+#ifdef _WIN32
+    if (!facet_cwk_normalize_buf(path, out)) return false;
+#else
     facet_buf_reset(out);
     if (!facet_buf_append_cstr(out, path) || !facet_buf_append_nul(out)) {
         return false;
     }
-    while (out->len > 1 && out->data[out->len - 1] == (uint8_t)'/') {
+#endif
+    size_t root = facet_root_len((const char *)out->data);
+    while (out->len > root && out->data[out->len - 1] == (uint8_t)'/') {
         out->len--;
     }
     out->data[out->len] = '\0';
@@ -406,13 +460,23 @@ facet_status_t facet_fs_check_out_overlap(const char *input_dir,
         facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not equal input directory", out_dir);
         return FACET_ERR_SAFETY;
     }
+#ifdef _WIN32
+    /* Conservatively reject case-insensitive aliases, even on a directory
+     * with Windows per-directory case sensitivity enabled. */
+    if (win_path_prefix(real_in, out_canon_str)) {
+#else
     if (facet_path_is_same_or_prefix(real_in, out_canon_str)) {
+#endif
         free(real_in);
         facet_buf_free(&canon_out);
         facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not be nested inside input directory", out_dir);
         return FACET_ERR_SAFETY;
     }
+#ifdef _WIN32
+    if (win_path_prefix(out_canon_str, real_in)) {
+#else
     if (facet_path_is_same_or_prefix(out_canon_str, real_in)) {
+#endif
         free(real_in);
         facet_buf_free(&canon_out);
         facet_err_set(err, FACET_ERR_SAFETY, "--out directory '%s' must not be an ancestor of input directory", out_dir);
@@ -615,6 +679,12 @@ static facet_status_t facet_readlinkat_buf(int dirfd,
         }
         ssize_t n = readlinkat(dirfd, name, (char *)out->data, cap - 1);
         if (n < 0) {
+#ifdef _WIN32
+            if (errno == EINVAL) {
+                facet_err_set(err, FACET_ERR_SAFETY, "unsupported reparse point '%s' in input directory", name);
+                return FACET_ERR_SAFETY;
+            }
+#endif
             facet_err_set(err, FACET_ERR_IO, "readlinkat('%s') failed: %s", name, strerror(errno));
             return FACET_ERR_IO;
         }
@@ -653,7 +723,7 @@ static facet_status_t facet_validate_symlink_inside_root(const facet_walk_ctx_t 
     facet_buf_t resolved;
     facet_buf_init(&resolved);
 
-    if (target[0] == '/') {
+    if (facet_root_len(target) > 0) {
         if (!facet_cwk_normalize_buf(target, &resolved)) {
             facet_buf_free(&resolved);
             facet_err_set(err, FACET_ERR_NOMEM, "out of memory validating symlink");
@@ -683,6 +753,24 @@ static facet_status_t facet_validate_symlink_inside_root(const facet_walk_ctx_t 
         facet_buf_free(&link_dir);
     }
 
+#ifdef _WIN32
+    if (win_path_prefix(ctx->input_real_path, (const char *)resolved.data) != 1) {
+        facet_buf_free(&resolved);
+        facet_err_set(err, FACET_ERR_SAFETY, "symlink '%s' escapes input directory", rel_path);
+        return FACET_ERR_SAFETY;
+    }
+    /* Compare canonical casing on case-sensitive NTFS directories. Also
+     * resolve any existing ancestor before accepting a dangling link. */
+    facet_buf_t canon;
+    facet_buf_init(&canon);
+    facet_status_t target_status = facet_canonicalize_maybe_missing((const char *)resolved.data, &canon, err);
+    facet_buf_free(&resolved);
+    if (target_status != FACET_OK) {
+        facet_buf_free(&canon);
+        return target_status;
+    }
+    resolved = canon;
+#endif
     if (!facet_path_is_same_or_prefix(ctx->input_real_path, (const char *)resolved.data)) {
         facet_buf_free(&resolved);
         facet_err_set(err, FACET_ERR_SAFETY,
@@ -722,6 +810,11 @@ static facet_status_t facet_validate_symlink_inside_root(const facet_walk_ctx_t 
     } else if (real_errno == ELOOP) {
         facet_err_set(err, FACET_ERR_SAFETY, "symlink loop detected at '%s'", rel_path);
         return FACET_ERR_SAFETY;
+#ifdef _WIN32
+    } else if (real_errno != ENOENT && real_errno != ENOTDIR) {
+        facet_err_set(err, FACET_ERR_SAFETY, "cannot validate symlink '%s': %s", rel_path, strerror(real_errno));
+        return FACET_ERR_SAFETY;
+#endif
     }
 
     return FACET_OK;
@@ -862,6 +955,9 @@ static facet_status_t facet_walk_dir(facet_walk_ctx_t *ctx,
             entry.size = 0;
             entry.kind = FACET_FILE_UNTOUCHED;
             entry.is_symlink = true;
+#ifdef _WIN32
+            entry.directory_symlink = st.directory_link;
+#endif
             arrput(ctx->files, entry);
         } else if (S_ISREG(st.st_mode)) {
             char *rel_copy = facet_arena_strndup(ctx->arena, facet_buf_as_slice(&rel_buf));
@@ -1143,7 +1239,8 @@ static facet_status_t facet_mkdir_p(const char *path, mode_t mode, facet_err_t *
         return FACET_ERR_NOMEM;
     }
 
-    for (size_t i = 1; i < buf.len; i++) {
+    size_t start = facet_root_len((const char *)buf.data);
+    for (size_t i = start ? start : 1; i < buf.len; i++) {
         if (buf.data[i] == (uint8_t)'/') {
             buf.data[i] = '\0';
             if (mkdir((const char *)buf.data, mode) != 0 && errno != EEXIST) {
@@ -1219,9 +1316,9 @@ facet_status_t facet_fs_stage_begin(const char *out_dir,
         facet_err_set(err, FACET_ERR_NOMEM, "out of memory preparing --out path");
         return FACET_ERR_NOMEM;
     }
-    if (strcmp((const char *)out_clean.data, "/") == 0) {
+    if (facet_root_len((const char *)out_clean.data) == out_clean.len) {
         facet_buf_free(&out_clean);
-        facet_err_set(err, FACET_ERR_SAFETY, "--out directory must not be '/'");
+        facet_err_set(err, FACET_ERR_SAFETY, "--out directory must not be a filesystem root");
         return FACET_ERR_SAFETY;
     }
 
@@ -1248,14 +1345,7 @@ facet_status_t facet_fs_stage_begin(const char *out_dir,
 
     const char *out_str = (const char *)out_clean.data;
     const char *last_slash = strrchr(out_str, '/');
-    char *parent = NULL;
-    if (last_slash == NULL) {
-        parent = facet_strdup_heap(".");
-    } else if (last_slash == out_str) {
-        parent = facet_strdup_heap("/");
-    } else {
-        parent = facet_strndup_heap(out_str, (size_t)(last_slash - out_str));
-    }
+    char *parent = facet_parent_copy(out_str, last_slash);
     char *out_copy = facet_strdup_heap(out_str);
     facet_buf_free(&out_clean);
 
@@ -1519,9 +1609,19 @@ facet_status_t facet_fs_stage_commit(facet_stage_t *stage, facet_err_t *err) {
     }
 
     /* Replace empty backup_dir with existing out_dir. */
+#ifdef _WIN32
+    /* Windows cannot rename over even an empty directory. MoveFileEx does not
+     * replace a competing entry if one appears after we release this name. */
+    if (rmdir(backup_dir) != 0 || rename(stage->out_dir, backup_dir) != 0) {
+        /* The reserved directory may already be gone; do not remove a
+         * competing entry which caused the no-replace move to fail. */
+#else
     if (rename(stage->out_dir, backup_dir) != 0) {
+#endif
         int saved_errno = errno;
+#ifndef _WIN32
         (void)rmdir(backup_dir);
+#endif
         facet_buf_free(&backup_tmpl);
         facet_err_set(err, FACET_ERR_IO, "cannot move existing --out '%s' aside: %s",
                    stage->out_dir, strerror(saved_errno));
@@ -1639,7 +1739,7 @@ static int facet_open_unique_tmp_at(int dirfd,
                                  facet_err_t *err) {
     unsigned long pid = (unsigned long)getpid();
     for (int attempt = 0; attempt < 256; attempt++) {
-        uint64_t seq = atomic_fetch_add_explicit(&g_tmp_seq, 1, memory_order_relaxed);
+        uint64_t seq = facet_atomic_fetch_add_explicit(&g_tmp_seq, 1, memory_order_relaxed);
         int n = snprintf(name_buf, name_cap, ".facet-tmp-%lu-%llu",
                          pid, (unsigned long long)seq);
         if (n < 0 || (size_t)n >= name_cap) {
@@ -1953,6 +2053,7 @@ facet_status_t facet_fs_mirror_file(int src_root_fd,
 facet_status_t facet_fs_mirror_symlink(int dst_root_fd,
                                  const char *rel_path,
                                  const char *target,
+                                 bool directory_symlink,
                                  facet_err_t *err) {
     if (target == NULL || target[0] == '\0') {
         facet_err_set(err, FACET_ERR_SAFETY, "empty symlink target for '%s'",
@@ -1969,7 +2070,12 @@ facet_status_t facet_fs_mirror_symlink(int dst_root_fd,
         return st;
     }
 
+#ifdef _WIN32
+    int rc = win_symlinkat(target, dst_parent_fd, dst_base, directory_symlink);
+#else
+    (void)directory_symlink;
     int rc = symlinkat(target, dst_parent_fd, dst_base);
+#endif
     int saved_errno = errno;
     if (close_dst_parent) {
         close(dst_parent_fd);
@@ -2059,7 +2165,7 @@ facet_status_t facet_fs_rewrite_in_place(int root_fd,
  * Atomic single-file writer (e.g. --manifest-out)
  * ------------------------------------------------------------------------- */
 
-facet_status_t facet_fs_write_atomic_file(const char *path,
+static facet_status_t facet_write_atomic_path(const char *path,
                                     facet_slice_t data,
                                     mode_t mode,
                                     facet_err_t *err) {
@@ -2096,14 +2202,7 @@ facet_status_t facet_fs_write_atomic_file(const char *path,
         return FACET_ERR_SAFETY;
     }
 
-    char *parent = NULL;
-    if (last_slash == NULL) {
-        parent = facet_strdup_heap(".");
-    } else if (last_slash == path) {
-        parent = facet_strdup_heap("/");
-    } else {
-        parent = facet_strndup_heap(path, (size_t)(last_slash - path));
-    }
+    char *parent = facet_parent_copy(path, last_slash);
     if (parent == NULL) {
         facet_err_set(err, FACET_ERR_NOMEM, "out of memory resolving parent directory");
         return FACET_ERR_NOMEM;
@@ -2150,4 +2249,21 @@ facet_status_t facet_fs_write_atomic_file(const char *path,
     }
     close(dir_fd);
     return st;
+}
+
+facet_status_t facet_fs_write_atomic_file(const char *path, facet_slice_t data,
+                                          mode_t mode, facet_err_t *err) {
+#ifdef _WIN32
+    if (path && *path) {
+        char *full = win_fullpath(path);
+        if (!full) {
+            facet_err_set(err, FACET_ERR_IO, "cannot resolve output filename '%s': %s", path, strerror(errno));
+            return FACET_ERR_IO;
+        }
+        facet_status_t st = facet_write_atomic_path(full, data, mode, err);
+        free(full);
+        return st;
+    }
+#endif
+    return facet_write_atomic_path(path, data, mode, err);
 }

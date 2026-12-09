@@ -1,6 +1,6 @@
 #include "scanner.h"
 
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -47,9 +47,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     facet_scanner_t *sc = NULL;
     if (facet_scanner_compile(rules, rule_count, &arena, &sc, &err) == FACET_OK && sc != NULL) {
-        _Atomic uint_least8_t used[24];
+        FACET_ATOMIC(uint_least8_t) used[24];
         for (size_t i = 0; i < 24u; i++) {
-            atomic_init(&used[i], 0);
+            facet_atomic_init(&used[i], 0);
         }
 
         /* Scan remaining bytes as binary payload. */

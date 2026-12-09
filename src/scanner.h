@@ -5,7 +5,7 @@
 #include "manifest.h"
 #include "facet.h"
 
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -95,7 +95,7 @@ facet_status_t facet_scanner_rewrite(const facet_scanner_t *scanner,
                                facet_slice_t input,
                                facet_buf_t *output,
                                facet_scan_scratch_t *scratch,
-                               _Atomic uint_least8_t *entry_used,
+                               FACET_ATOMIC(uint_least8_t) *entry_used,
                                size_t entry_used_count,
                                bool *out_changed,
                                facet_err_t *err);

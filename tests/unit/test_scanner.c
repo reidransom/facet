@@ -202,8 +202,8 @@ UTEST(scanner, negative_preserve_cases) {
     facet_buf_init(&out);
     facet_scan_scratch_t scratch;
     facet_scan_scratch_init(&scratch);
-    _Atomic uint_least8_t used[1];
-    atomic_init(&used[0], 0);
+    FACET_ATOMIC(uint_least8_t) used[1];
+    facet_atomic_init(&used[0], 0);
 
     for (size_t i = 0; i < sizeof(untouched_inputs) / sizeof(untouched_inputs[0]); i++) {
         /* Sentinel bytes in output buffer must remain completely untouched on no-match. */
@@ -222,7 +222,7 @@ UTEST(scanner, negative_preserve_cases) {
                   FACET_OK);
         ASSERT_FALSE_MSG(changed, untouched_inputs[i]);
         ASSERT_TRUE(facet_slice_eq(facet_buf_as_slice(&out), facet_slice_from_cstr("SENTINEL")));
-        ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)0u);
+        ASSERT_EQ(facet_atomic_load(&used[0]), (uint_least8_t)0u);
     }
 
     facet_scan_scratch_free(&scratch);
@@ -271,9 +271,9 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
 
     /* Prefix collision: /assets/app.css.map vs /assets/app.css */
     {
-        _Atomic uint_least8_t used[9];
+        FACET_ATOMIC(uint_least8_t) used[9];
         for (size_t i = 0; i < 9; i++) {
-            atomic_init(&used[i], 0);
+            facet_atomic_init(&used[i], 0);
         }
         const char *in = "a=\"/assets/app.css.map\" b=\"/assets/app.css\"";
         ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
@@ -283,15 +283,15 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
         ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("a=\"https://cdn.example.com/app.1111.css.map\" b=\"https://cdn.example.com/app.1111.css\"",
                      (const char *)out.data);
-        ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1u);
-        ASSERT_EQ(atomic_load(&used[1]), (uint_least8_t)1u);
+        ASSERT_EQ(facet_atomic_load(&used[0]), (uint_least8_t)1u);
+        ASSERT_EQ(facet_atomic_load(&used[1]), (uint_least8_t)1u);
     }
 
     /* Same-start longest wins when both pass boundaries ('?' is right-delimiter). */
     {
-        _Atomic uint_least8_t used[9];
+        FACET_ATOMIC(uint_least8_t) used[9];
         for (size_t i = 0; i < 9; i++) {
-            atomic_init(&used[i], 0);
+            facet_atomic_init(&used[i], 0);
         }
         const char *in = "<link href=\"https://fonts.googleapis.com/css2?family=Inter\">";
         ASSERT_EQ(facet_scanner_rewrite(sc, facet_slice_from_cstr(in), &out, &scratch,
@@ -301,8 +301,8 @@ UTEST(scanner, prefix_collision_and_leftmost_longest) {
         ASSERT_TRUE(facet_buf_append_nul(&out));
         ASSERT_STREQ("<link href=\"https://cdn.example.com/inter.css\">", (const char *)out.data);
         /* Only entry 3 (the emitted longest match) is marked used, NOT shadowed entry 2! */
-        ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)0u);
-        ASSERT_EQ(atomic_load(&used[3]), (uint_least8_t)1u);
+        ASSERT_EQ(facet_atomic_load(&used[2]), (uint_least8_t)0u);
+        ASSERT_EQ(facet_atomic_load(&used[3]), (uint_least8_t)1u);
     }
 
     /* Overlapping matches at different starts: leftmost wins. */
@@ -494,9 +494,9 @@ UTEST(scanner, deduplication_and_empty_rules) {
     facet_scanner_t *sc = NULL;
     ASSERT_EQ(facet_scanner_compile(rules, 4, &arena, &sc, &err), FACET_OK);
 
-    _Atomic uint_least8_t used[4];
+    FACET_ATOMIC(uint_least8_t) used[4];
     for (size_t i = 0; i < 4; i++) {
-        atomic_init(&used[i], 0);
+        facet_atomic_init(&used[i], 0);
     }
 
     ASSERT_EQ(facet_scanner_rewrite(sc,
@@ -512,10 +512,10 @@ UTEST(scanner, deduplication_and_empty_rules) {
     ASSERT_TRUE(facet_buf_append_nul(&out));
     ASSERT_STREQ("url('https://cdn.example.com/shared.1234.png') url('https://cdn-a.example.com/conflict.png')",
                  (const char *)out.data);
-    ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1u);
-    ASSERT_EQ(atomic_load(&used[1]), (uint_least8_t)1u);
-    ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)1u);
-    ASSERT_EQ(atomic_load(&used[3]), (uint_least8_t)0u);
+    ASSERT_EQ(facet_atomic_load(&used[0]), (uint_least8_t)1u);
+    ASSERT_EQ(facet_atomic_load(&used[1]), (uint_least8_t)1u);
+    ASSERT_EQ(facet_atomic_load(&used[2]), (uint_least8_t)1u);
+    ASSERT_EQ(facet_atomic_load(&used[3]), (uint_least8_t)0u);
 
     facet_buf_free(&out);
     facet_arena_destroy(&arena);
@@ -789,10 +789,10 @@ UTEST(scanner, scale_5000_patterns) {
     }
     ASSERT_TRUE(input.len > 65536u);
 
-    _Atomic uint_least8_t *used = calloc(N, sizeof(*used));
+    FACET_ATOMIC(uint_least8_t) *used = calloc(N, sizeof(*used));
     ASSERT_TRUE(used != NULL);
     for (size_t i = 0; i < N; i++) {
-        atomic_init(&used[i], 0);
+        facet_atomic_init(&used[i], 0);
     }
 
     facet_scan_scratch_t scratch;
@@ -814,7 +814,7 @@ UTEST(scanner, scale_5000_patterns) {
 
     size_t used_total = 0;
     for (size_t i = 0; i < N; i++) {
-        uint_least8_t v = atomic_load(&used[i]);
+        uint_least8_t v = facet_atomic_load(&used[i]);
         if (i % 50u == 0u) {
             ASSERT_EQ(v, (uint_least8_t)1u);
             used_total++;

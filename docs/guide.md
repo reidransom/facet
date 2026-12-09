@@ -6,18 +6,31 @@ It decouples URL rewriting from upstream asset revisioning (such as `cdnware`): 
 
 ## Install
 
-### Prebuilt Binary (Linux amd64)
+### Prebuilt binaries
 
-Static `linux-amd64` release archives are published on [GitHub Releases](https://github.com/reidransom/facet/releases):
+The release matrix targets these OS and CPU combinations:
 
-```bash
-VERSION=v0.2.0
-curl -fLO "https://github.com/reidransom/facet/releases/download/${VERSION}/facet-${VERSION}-linux-amd64.tar.gz"
-curl -fLO "https://github.com/reidransom/facet/releases/download/${VERSION}/SHA256SUMS"
-sha256sum -c SHA256SUMS
-tar -xzf "facet-${VERSION}-linux-amd64.tar.gz"
-install -m 0755 facet /usr/local/bin/facet
+| OS | CPU | Archive |
+| --- | --- | --- |
+| Linux | x86-64 (v1, v2, v3), ARM64, ARMv5, ARMv6, ARMv7, RISC-V 64 | `.tar.gz` |
+| macOS 13 or newer | x86-64 (v1, v2, v3), ARM64 | `.tar.gz` |
+| Windows | x86-64 (v1, v2, v3), ARM64 | `.zip` |
+
+Use mise's GitHub backend. To select an exact CPU variant, specify the archive pattern for your OS and architecture; for example, on a Linux machine supporting x86-64-v3:
+
+```sh
+mise use --global 'github:reidransom/facet[asset_pattern=facet-*-linux-x86_64_v3.tar.gz]@latest'
 ```
+
+Choose v1 when unsure of the x86-64 CPU level. Check the assets on the [release](https://github.com/reidransom/facet/releases) before pinning a version: older releases only include Linux amd64.
+
+To build an archive locally with mise, select a platform and CPU explicitly:
+
+```sh
+FACET_PLATFORM=windows FACET_ARCH=arm64 mise run package
+```
+
+The archive is written to `dist/`. Platform names are `linux`, `macos`, and `windows`; architecture names are `x86_64_v1`, `x86_64_v2`, `x86_64_v3`, `arm64`, `armv5`, `armv6`, `armv7`, and `riscv64`, in the combinations above.
 
 ### Build from Source
 
@@ -264,4 +277,4 @@ The GitHub Actions [CI workflow](../.github/workflows/ci.yml) checks pushes and 
 - `mise run asan`, `mise run tsan`, and smoke-fuzzing of every target in `build/fuzz/fuzz_*`
 - Hardened release build and fully static `musl` binary verification
 
-Pushing a `v*` tag builds a stripped static `linux-amd64` binary with `VERSION` set from the tag, verifies zero dynamic dependencies, and publishes `facet-<tag>-linux-amd64.tar.gz` and `SHA256SUMS` to GitHub Releases.
+On a version tag, CI packages the release binaries and publishes the platform archives and `SHA256SUMS` to GitHub Releases. The baseline Linux x86-64 archive is also available under the original `linux-amd64` name.

@@ -7,7 +7,7 @@
 #include "facet.h"
 #include "scanner.h"
 
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -34,7 +34,7 @@ typedef struct {
     facet_run_mode_t mode;
     facet_link_mode_t link_mode;
     int stage_root_fd; /* Required when mode == FACET_MODE_OUT, else -1 */
-    _Atomic uint_least8_t *entry_used;
+    FACET_ATOMIC(uint_least8_t) *entry_used;
     size_t entry_used_count;
     size_t max_threads; /* 0 = auto (sysconf(_SC_NPROCESSORS_ONLN)) */
 } facet_worker_opts_t;

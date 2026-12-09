@@ -20,7 +20,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdatomic.h>
+#include "facet_atomic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -896,9 +896,9 @@ UTEST(fs_worker, dry_run_strict_tracking_no_writes) {
     ASSERT_EQ(facet_worker_build_file_scanners(&tree, &manifest, cfg.rev_dir, site_sc,
                                             &arena, &file_scanners, &err), FACET_OK);
 
-    _Atomic uint_least8_t used[3];
+    FACET_ATOMIC(uint_least8_t) used[3];
     for (size_t i = 0; i < 3; i++) {
-        atomic_init(&used[i], 0);
+        facet_atomic_init(&used[i], 0);
     }
 
     facet_worker_opts_t wopts;
@@ -915,9 +915,9 @@ UTEST(fs_worker, dry_run_strict_tracking_no_writes) {
     ASSERT_EQ(facet_worker_run(&wopts, NULL, &err), FACET_OK);
 
     /* Entries 0 and 1 referenced; entry 2 unused */
-    ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1);
-    ASSERT_EQ(atomic_load(&used[1]), (uint_least8_t)1);
-    ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)0);
+    ASSERT_EQ(facet_atomic_load(&used[0]), (uint_least8_t)1);
+    ASSERT_EQ(facet_atomic_load(&used[1]), (uint_least8_t)1);
+    ASSERT_EQ(facet_atomic_load(&used[2]), (uint_least8_t)0);
 
     /* File completely untouched on disk */
     struct stat after_html;
@@ -1051,9 +1051,9 @@ UTEST(fs_worker, multithreaded_stress_240_files) {
     ASSERT_EQ(facet_worker_build_file_scanners(&tree, &manifest, cfg.rev_dir, site_sc,
                                             &arena, &file_scanners, &err), FACET_OK);
 
-    _Atomic uint_least8_t used[3];
+    FACET_ATOMIC(uint_least8_t) used[3];
     for (size_t i = 0; i < 3; i++) {
-        atomic_init(&used[i], 0);
+        facet_atomic_init(&used[i], 0);
     }
 
     facet_stage_t stage;
@@ -1079,9 +1079,9 @@ UTEST(fs_worker, multithreaded_stress_240_files) {
     ASSERT_EQ(stats.files_rewritten, (size_t)180); /* 120 + 30 + 30 */
     ASSERT_EQ(stats.files_mirrored, (size_t)70);   /* 40 + 20 + 10 */
 
-    ASSERT_EQ(atomic_load(&used[0]), (uint_least8_t)1);
-    ASSERT_EQ(atomic_load(&used[1]), (uint_least8_t)1);
-    ASSERT_EQ(atomic_load(&used[2]), (uint_least8_t)0);
+    ASSERT_EQ(facet_atomic_load(&used[0]), (uint_least8_t)1);
+    ASSERT_EQ(facet_atomic_load(&used[1]), (uint_least8_t)1);
+    ASSERT_EQ(facet_atomic_load(&used[2]), (uint_least8_t)0);
 
     /* Spot-check rewritten site, flat revved, nested revved, untouched src, and binary */
     facet_buf_t rbuf;

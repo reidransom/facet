@@ -1,5 +1,5 @@
 [tools]
-"github:xpack-dev-tools/clang-xpack" = { version = "21.1.8-1", asset_pattern = "xpack-clang-*-{{ os() }}-{{ arch() }}.tar.gz", bin_path = "xpack-clang-21.1.8-1/bin" }
+"github:xpack-dev-tools/clang-xpack" = { version = "21.1.8-1", os = ["linux"], asset_pattern = "xpack-clang-*-{{ os() }}-{{ arch() }}.tar.gz", bin_path = "xpack-clang-21.1.8-1/bin" }
 ninja = "1.13.2"
 python = "3.12"
 zig = "0.15.2"
@@ -16,6 +16,14 @@ run = "python scripts/build.py debug"
 [tasks.static]
 description = "Build a static musl executable"
 run = "python scripts/build.py static"
+
+[tasks.cross]
+description = "Cross-compile the FACET_PLATFORM/FACET_ARCH release executable with Zig"
+run = "python scripts/build.py cross"
+
+[tasks.package]
+description = "Package the FACET_PLATFORM/FACET_ARCH release archive under dist/"
+run = "python scripts/build.py package"
 
 [tasks.test]
 description = "Run unit and integration tests"
