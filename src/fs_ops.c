@@ -1171,8 +1171,8 @@ static void facet_rm_rf_fd(int dirfd, size_t depth) {
         if (S_ISDIR(st.st_mode)) {
             int child_fd = openat(dirfd, name,
                                   O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-            if (child_fd < 0 && errno == EACCES) {
-                (void)fchmodat(dirfd, name, 0700, 0);
+            if (child_fd < 0 && errno == EACCES &&
+                fchmodat(dirfd, name, 0700, AT_SYMLINK_NOFOLLOW) == 0) {
                 child_fd = openat(dirfd, name,
                                   O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             }
@@ -1443,10 +1443,12 @@ facet_status_t facet_fs_stage_begin(const char *out_dir,
 
         mode_t work_mode = (mode_t)((d->mode | 0700u) & 07777u);
         int rc = mkdirat(parent_fd, base, work_mode);
-        int saved_errno = errno;
+        const char *operation = "mkdirat";
         if (rc == 0) {
-            (void)fchmodat(parent_fd, base, work_mode, 0);
+            operation = "fchmodat";
+            rc = fchmodat(parent_fd, base, work_mode, 0);
         }
+        int saved_errno = errno;
         if (close_parent) {
             close(parent_fd);
         }
@@ -1455,7 +1457,7 @@ facet_status_t facet_fs_stage_begin(const char *out_dir,
                 free(deferred[k].rel_path);
             }
             arrfree(deferred);
-            facet_err_set(err, FACET_ERR_IO, "mkdirat('%s') in staging failed: %s",
+            facet_err_set(err, FACET_ERR_IO, "%s('%s') in staging failed: %s", operation,
                        (const char *)d->rel_path.ptr, strerror(saved_errno));
             facet_fs_stage_abort(stage);
             return FACET_ERR_IO;
