@@ -8,12 +8,12 @@ It decouples URL rewriting from upstream asset revisioning (such as `cdnware`): 
 
 ### Prebuilt Binary (Linux amd64)
 
-Static `linux-amd64` release archives are published on [Forgejo Releases](https://src.r2ware.dev/reid/facet/releases):
+Static `linux-amd64` release archives are published on [GitHub Releases](https://github.com/reidransom/facet/releases):
 
 ```bash
 VERSION=v0.2.0
-curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/facet-${VERSION}-linux-amd64.tar.gz"
-curl -fLO "https://src.r2ware.dev/reid/facet/releases/download/${VERSION}/SHA256SUMS"
+curl -fLO "https://github.com/reidransom/facet/releases/download/${VERSION}/facet-${VERSION}-linux-amd64.tar.gz"
+curl -fLO "https://github.com/reidransom/facet/releases/download/${VERSION}/SHA256SUMS"
 sha256sum -c SHA256SUMS
 tar -xzf "facet-${VERSION}-linux-amd64.tar.gz"
 install -m 0755 facet /usr/local/bin/facet
@@ -259,9 +259,9 @@ FACET_BIN=./build/test/facet bash tests/integration/test_fanout.sh
 
 ### CI & Releases
 
-The [CI workflow](../.forgejo/workflows/ci.yml) checks pushes and pull requests to `main`:
+The GitHub Actions [CI workflow](../.github/workflows/ci.yml) checks pushes and pull requests to `main`:
 - Unit and integration tests under both `clang` and `gcc`
 - `mise run asan`, `mise run tsan`, and smoke-fuzzing of every target in `build/fuzz/fuzz_*`
 - Hardened release build and fully static `musl` binary verification
 
-Pushing a `v*` tag builds a stripped static `linux-amd64` binary with `VERSION` set from the tag, verifies zero dynamic dependencies, and publishes `facet-<tag>-linux-amd64.tar.gz` and `SHA256SUMS` to Forgejo and GitHub Releases.
+Pushing a `v*` tag builds a stripped static `linux-amd64` binary with `VERSION` set from the tag, verifies zero dynamic dependencies, and publishes `facet-<tag>-linux-amd64.tar.gz` and `SHA256SUMS` to GitHub Releases.

@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@v3
+        with:
+          cache: false
+
+      - name: Install build and test toolchain
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y clang gcc
+
+      - name: Run unit and integration tests (clang)
+        run: mise run test
+
+      - name: Run ASan + UBSan suite
+        run: mise run asan
+
+      - name: Run TSan suite
+        run: mise run tsan
+
+      - name: Build and smoke-test fuzz targets
+        run: |
+          set -euo pipefail
+          mise run fuzz
+          for bin in build/fuzz/fuzz_*; do
+            echo "=== Smoke-fuzzing $bin ==="
+            "$bin" -runs=100
+          done
+
+      - name: Run unit and integration tests (gcc)
+        env:
+          CC: gcc
+          BUILD_DIR: build/gcc
+        run: mise run test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@v3
+        with:
+          cache: false
+
+      - name: Install build toolchain
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang gcc musl-tools binutils
+
+      - name: Build hardened release binary (clang)
+        run: |
+          set -euo pipefail
+          mise run release
+          ./facet --version
+          ./facet --help > /dev/null
+
+      - name: Build and verify static binary (musl)
+        run: |
+          set -euo pipefail
+          mise run clean
+          mise run static
+          strip --strip-unneeded facet
+          readelf --program-headers --dynamic facet > build/static/elf.txt
+          if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
+            echo "Error: static binary has dynamic dependencies" >&2
+            exit 1
+          fi
+          ./facet --version
+          for script in tests/integration/test_*.sh; do
+            echo "=== Running $script against static binary ==="
+            FACET_BIN="$PWD/facet" bash "$script"
+          done
+
+  release:
+    needs: [test, build]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate release tag
+        env:
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_REF" == refs/tags/* ]] || { echo "Expected a tag ref" >&2; exit 1; }
+          release_tag="${SOURCE_REF#refs/tags/}"
+          [[ "$release_tag" =~ ^v[0-9][A-Za-z0-9_.-]*$ && ${#release_tag} -le 128 ]] || {
+            echo "Invalid release tag: $release_tag" >&2
+            exit 1
+          }
+          release_version="${release_tag#v}"
+          {
+            printf 'RELEASE_TAG=%s\n' "$release_tag"
+            printf 'RELEASE_VERSION=%s\n' "$release_version"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@v3
+        with:
+          cache: false
+
+      - name: Install release toolchain
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc musl-tools binutils gh
+
+      - name: Build and test static linux-amd64 release binary
+        run: |
+          set -euo pipefail
+          VERSION="$RELEASE_VERSION" mise run static
+          strip --strip-unneeded facet
+          readelf --program-headers --dynamic facet > build/static/elf.txt
+          if grep -E 'INTERP|NEEDED' build/static/elf.txt; then
+            echo "Error: release binary is not fully static" >&2
+            exit 1
+          fi
+          got_version="$(./facet --version)"
+          expected_version="facet ${RELEASE_VERSION}"
+          if [ "$got_version" != "$expected_version" ]; then
+            echo "Version mismatch: got '$got_version', expected '$expected_version'" >&2
+            exit 1
+          fi
+          for script in tests/integration/test_*.sh; do
+            echo "=== Running $script against release binary ==="
+            FACET_BIN="$PWD/facet" bash "$script"
+          done
+
+      - name: Package release archive and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          archive="facet-${RELEASE_TAG}-linux-amd64.tar.gz"
+          tar -czf "dist/${archive}" facet
+          (
+            cd dist
+            sha256sum "${archive}" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Missing GitHub repository token}"
+          assets=("dist/facet-${RELEASE_TAG}-linux-amd64.tar.gz" dist/SHA256SUMS)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag \
+              --title "$RELEASE_TAG" --notes "Release $RELEASE_TAG" \
+              "${flags[@]}" "${assets[@]}"
+          fi
