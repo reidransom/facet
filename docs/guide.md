@@ -61,7 +61,7 @@ Override the embedded `--version` string with `VERSION=0.1.0 mise run build`.
 facet [OPTIONS] <INPUT_DIR>
 ```
 
-You must supply `--manifest <PATH|->` and one output mode (`--out`, `--in-place`, or `--dry-run`). On success, `facet` prints a deterministic, UTF-8 byte-sorted output JSON manifest (`sourceKey -> targetAbsoluteURL`) to `stdout`.
+You must supply `--manifest <PATH|->` and one output mode (`--out`, `--in-place`, or `--dry-run`). On success, `facet` prints a deterministic, UTF-8 byte-sorted output JSON manifest (`sourceKey -> targetAbsoluteURL`) to `stdout` unless `-q` / `--quiet` is passed.
 
 ### Quick Start
 
@@ -195,6 +195,7 @@ Without `--target`, `[takeoff.default]` is selected; `--target dev` selects `[ta
 | `--link-mode MODE` | Strategy for untouched files with `--out`: `copy` (default), `hardlink`, or `symlink`. |
 | `--manifest-out PATH` | Also write the output JSON manifest atomically to `PATH`. |
 | `--dry-run` | Validate config/manifest (and `--strict` checks) and print output manifest without writing files. |
+| `-q`, `--quiet` | Suppress writing the output JSON manifest to `stdout` (still writes `--manifest-out` and `stderr` errors). |
 | `--src-dir DIR` | Source assets directory to skip (default: `assets`). |
 | `--rev-dir DIR` | Revved assets directory whose textual assets are rewritten (default: `assets-rev`). |
 | `--rewrite-ext EXT` | Repeatable extension to rewrite; replaces the built-in default list. |

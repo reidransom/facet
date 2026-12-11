@@ -68,6 +68,7 @@ static void print_usage(FILE *stream) {
             "  --link-mode MODE        Untouched file strategy for --out: copy (default) | hardlink | symlink\n"
             "  --manifest-out PATH     Also write output JSON manifest to file\n"
             "  --dry-run               Validate and print output manifest without writing files\n"
+            "  -q, --quiet             Suppress writing the output JSON manifest to stdout\n"
             "\n"
             "Rewriting & Validation:\n"
             "  --src-dir DIR           Source assets directory to skip (default: assets)\n"
@@ -249,6 +250,7 @@ int main(int argc, char **argv) {
         {"link-mode", OPT_LINK_MODE, OPTPARSE_REQUIRED},
         {"manifest-out", OPT_MANIFEST_OUT, OPTPARSE_REQUIRED},
         {"dry-run", OPT_DRY_RUN, OPTPARSE_NONE},
+        {"quiet", 'q', OPTPARSE_NONE},
         {"src-dir", OPT_SRC_DIR, OPTPARSE_REQUIRED},
         {"rev-dir", OPT_REV_DIR, OPTPARSE_REQUIRED},
         {"rewrite-ext", OPT_REWRITE_EXT, OPTPARSE_REQUIRED},
@@ -272,6 +274,7 @@ int main(int argc, char **argv) {
     const char *manifest_out_path = NULL;
     bool in_place = false;
     bool dry_run = false;
+    bool quiet = false;
     bool strict = false;
     bool has_link_mode = false;
     facet_link_mode_t link_mode = FACET_LINK_COPY;
@@ -348,6 +351,9 @@ int main(int argc, char **argv) {
             break;
         case OPT_DRY_RUN:
             dry_run = true;
+            break;
+        case 'q':
+            quiet = true;
             break;
         case OPT_SRC_DIR:
             cli.src_dir = options.optarg;
@@ -655,31 +661,36 @@ int main(int argc, char **argv) {
     }
 
     /* Stage 7: Emit deterministic sorted JSON manifest to --manifest-out & stdout. */
-    st = facet_manifest_emit(manifest.entries, manifest.count, &out_json, &err);
-    if (st != FACET_OK) {
-        fprintf(stderr, "facet: %s\n", err.msg);
-        exit_code = FACET_EXIT_ERR;
-        goto cleanup;
-    }
-
-    if (manifest_out_path != NULL && !dry_run) {
-        st = facet_fs_write_atomic_file(manifest_out_path, facet_buf_as_slice(&out_json), 0644, &err);
+    bool write_manifest_file = (manifest_out_path != NULL && !dry_run);
+    if (!quiet || write_manifest_file) {
+        st = facet_manifest_emit(manifest.entries, manifest.count, &out_json, &err);
         if (st != FACET_OK) {
             fprintf(stderr, "facet: %s\n", err.msg);
             exit_code = FACET_EXIT_ERR;
             goto cleanup;
         }
-    }
 
-    if (out_json.len > 0 && fwrite(out_json.data, 1, out_json.len, stdout) != out_json.len) {
-        fprintf(stderr, "facet: failed writing manifest to stdout: %s\n", strerror(errno));
-        exit_code = FACET_EXIT_ERR;
-        goto cleanup;
-    }
-    if (fflush(stdout) != 0 || ferror(stdout)) {
-        fprintf(stderr, "facet: failed flushing stdout: %s\n", strerror(errno));
-        exit_code = FACET_EXIT_ERR;
-        goto cleanup;
+        if (write_manifest_file) {
+            st = facet_fs_write_atomic_file(manifest_out_path, facet_buf_as_slice(&out_json), 0644, &err);
+            if (st != FACET_OK) {
+                fprintf(stderr, "facet: %s\n", err.msg);
+                exit_code = FACET_EXIT_ERR;
+                goto cleanup;
+            }
+        }
+
+        if (!quiet) {
+            if (out_json.len > 0 && fwrite(out_json.data, 1, out_json.len, stdout) != out_json.len) {
+                fprintf(stderr, "facet: failed writing manifest to stdout: %s\n", strerror(errno));
+                exit_code = FACET_EXIT_ERR;
+                goto cleanup;
+            }
+            if (fflush(stdout) != 0 || ferror(stdout)) {
+                fprintf(stderr, "facet: failed flushing stdout: %s\n", strerror(errno));
+                exit_code = FACET_EXIT_ERR;
+                goto cleanup;
+            }
+        }
     }
 
     exit_code = FACET_EXIT_OK;
